@@ -3,111 +3,80 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>登录 - Myolotrain系统</title>
+    <title>登录 - TrainEye系统</title>
+    <script>
+        (function(){var t=localStorage.getItem('tblr-theme')||'light';document.documentElement.setAttribute('data-bs-theme',t);})();
+    </script>
     <link href="static/libs/tabler.min.css" rel="stylesheet">
-    <style>
-        body {
-            background-color: #f8f9fa;
-            height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        .login-container {
-            width: 100%;
-            max-width: 400px;
-            padding: 15px;
-            margin: 0 auto;
-        }
-        .login-card {
-            background-color: #fff;
-            border-radius: 8px;
-            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
-            padding: 2rem;
-        }
-        .login-title {
-            text-align: center;
-            margin-bottom: 1.5rem;
-            color: #333;
-        }
-        .login-btn {
-            width: 100%;
-        }
-        .error-message {
-            color: #dc3545;
-            margin-top: 0.5rem;
-            font-size: 0.875rem;
-        }
-        .initial-account {
-            background-color: #e8f4ff;
-            border: 1px solid #a3c1ff;
-            border-radius: 6px;
-            padding: 12px;
-            margin-top: 1.5rem;
-            font-size: 0.9rem;
-        }
-        .account-highlight {
-            font-weight: bold;
-            color: #1a73e8;
-        }
-    </style>
+    <link href="static/libs/bootstrap-icons.css" rel="stylesheet">
 </head>
-<body>
-    <div class="login-container">
-        <div class="login-card">
-            <h2 class="login-title">Myolotrain 系统登录</h2>
-            <form id="login-form">
-                <div class="mb-3">
-                    <label for="username" class="form-label">用户名</label>
-                    <input type="text" class="form-control" id="username" placeholder="请输入用户名" required>
+<body class="d-flex flex-column">
+    <div class="page page-center">
+        <div class="container container-tight py-4">
+            <div class="text-center mb-4">
+                <a href="." class="navbar-brand navbar-brand-autodark">
+                    <i class="bi bi-camera-video me-2"></i>TrainEye 系统登录
+                </a>
+            </div>
+            <div class="card card-md">
+                <div class="card-body">
+                    <h2 class="h2 text-center mb-4">登录到您的账户</h2>
+                    <form id="login-form" autocomplete="off">
+                        <div class="mb-3">
+                            <label class="form-label" for="username">用户名</label>
+                            <div class="input-icon">
+                                <span class="input-icon-addon">
+                                    <i class="bi bi-person"></i>
+                                </span>
+                                <input type="text" class="form-control" id="username" placeholder="请输入用户名" required>
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label" for="password">密码</label>
+                            <div class="input-icon">
+                                <span class="input-icon-addon">
+                                    <i class="bi bi-lock"></i>
+                                </span>
+                                <input type="password" class="form-control" id="password" placeholder="请输入密码" required>
+                            </div>
+                        </div>
+                        <div id="login-error" class="alert alert-danger mt-3" style="display: none;"></div>
+                        <div class="form-footer">
+                            <button type="submit" class="btn btn-primary w-100">
+                                <i class="bi bi-box-arrow-in-right me-1"></i>登录
+                            </button>
+                        </div>
+                    </form>
                 </div>
-                <div class="mb-3">
-                    <label for="password" class="form-label">密码</label>
-                    <input type="password" class="form-control" id="password" placeholder="请输入密码" required>
-                </div>
-                <div id="login-error" class="error-message" style="display: none;"></div>
-                <button type="submit" class="btn btn-primary login-btn">登录</button>
-            </form>
-            
-            <!-- 新增的初始账号提示 -->
-            <div class="initial-account mt-4">
-                <div class="text-center mb-2">
+            </div>
+            <div class="text-center text-muted mt-3">
+                <div class="alert alert-info d-inline-block mb-0">
                     <i class="bi bi-info-circle me-1"></i>
-                    <strong>初始账号信息</strong>
-                </div>
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                    <span>用户名：</span>
-                    <span class="account-highlight">admin</span>
-                </div>
-                <div class="d-flex justify-content-between align-items-center">
-                    <span>密码：</span>
-                    <span class="account-highlight">admin@123</span>
-                </div>
-                <div class="mt-2 text-muted small">
-                    <em>首次登录后建议修改密码</em>
+                    初始账号: <strong>admin</strong> / <strong>admin@123</strong>
+                    <br><small class="text-muted">首次登录后建议修改密码</small>
                 </div>
             </div>
         </div>
     </div>
 
-    <script src="static/libs/bootstrap.bundle.min.js"></script>
+    <script src="static/libs/tabler.min.js"></script>
     <script>
         document.addEventListener('DOMContentLoaded', function() {
             const loginForm = document.getElementById('login-form');
             const loginError = document.getElementById('login-error');
-            
+
             // 检查是否已登录，如果已登录则直接跳转到主页面
             checkLoginStatus();
-            
+
             loginForm.addEventListener('submit', function(e) {
                 e.preventDefault();
-                
+
                 const username = document.getElementById('username').value;
                 const password = document.getElementById('password').value;
-                
+
                 // 清空之前的错误信息
                 loginError.style.display = 'none';
-                
+
                 // 发送登录请求
                 fetch('/api/auth/token', {
                     method: 'POST',
@@ -131,13 +100,13 @@
                     // 保存token到localStorage
                     localStorage.setItem('access_token', data.access_token);
                     localStorage.setItem('token_type', data.token_type);
-                    
+
                     // 同时将token保存到Cookie中，有效期30分钟
                     const tokenExpiry = new Date();
                     tokenExpiry.setTime(tokenExpiry.getTime() + 30 * 60 * 1000);
                     document.cookie = `access_token=${data.access_token}; expires=${tokenExpiry.toUTCString()}; path=/; SameSite=Lax`;
                     document.cookie = `token_type=${data.token_type}; expires=${tokenExpiry.toUTCString()}; path=/; SameSite=Lax`;
-                    
+
                     // 简化登录流程，直接跳转到主页
                     // 避免因为/api/auth/users/me请求失败导致登录问题
                     window.location.href = '/';
@@ -145,20 +114,20 @@
                 .catch(error => {
                     // 优化错误处理，只显示友好的错误信息
                     let errorMessage = '登录失败，请检查用户名和密码';
-                    
+
                     // 尝试解析错误对象，获取更具体的错误信息
                     if (error.message && (error.message.includes('Incorrect username or password') || error.message.includes('用户名或密码错误'))) {
                         errorMessage = '用户名或密码错误';
                     } else if (error.message && error.message.includes('Could not validate credentials')) {
                         errorMessage = '无法验证凭证，请重新登录';
                     }
-                    
+
                     loginError.textContent = errorMessage;
                     loginError.style.display = 'block';
                 });
             });
         });
-        
+
         // 简化登录状态检查逻辑，避免因为/api/auth/users/me请求失败导致问题
         function checkLoginStatus() {
             const accessToken = localStorage.getItem('access_token');

@@ -16,7 +16,7 @@
     width: 100%;
     height: 100%;
     overflow: auto;
-    background: #f8f9fa;
+    background: var(--tblr-bg-surface-secondary);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -45,12 +45,12 @@
 }
 
 .image-list-item:hover {
-    background-color: #f8f9fa;
+    background-color: var(--tblr-bg-surface-secondary);
 }
 
 .image-list-item.active {
-    background-color: #e3f2fd;
-    border-left: 4px solid #2196f3;
+    background-color: var(--tblr-primary-lt);
+    border-left: 4px solid var(--tblr-primary);
 }
 
 .image-list-item .badge {
@@ -68,21 +68,21 @@
 /* 标注框样式 */
 .annotation-box {
     position: absolute;
-    border: 2px solid #ff4444;
-    background: rgba(255, 68, 68, 0.1);
+    border: 2px solid var(--tblr-red);
+    background: var(--tblr-red-lt);
     pointer-events: none;
 }
 
 .annotation-box.selected {
-    border-color: #44ff44;
-    background: rgba(68, 255, 68, 0.1);
+    border-color: var(--tblr-green);
+    background: var(--tblr-green-lt);
 }
 
 .annotation-box .label {
     position: absolute;
     top: -25px;
     left: 0;
-    background: rgba(255, 68, 68, 0.8);
+    background: color-mix(in srgb, var(--tblr-red) 80%, transparent);
     color: white;
     padding: 2px 6px;
     font-size: 12px;
@@ -91,14 +91,14 @@
 }
 
 .annotation-box.selected .label {
-    background: rgba(68, 255, 68, 0.8);
+    background: color-mix(in srgb, var(--tblr-green) 80%, transparent);
 }
 
 /* 绘制中的临时框 */
 .drawing-box {
     position: absolute;
-    border: 2px dashed #2196f3;
-    background: rgba(33, 150, 243, 0.1);
+    border: 2px dashed var(--tblr-primary);
+    background: var(--tblr-primary-lt);
     pointer-events: none;
 }
 
@@ -132,16 +132,16 @@
 }
 
 .image-list-panel .card-body::-webkit-scrollbar-track {
-    background: #f1f1f1;
+    background: var(--tblr-bg-surface-secondary);
 }
 
 .image-list-panel .card-body::-webkit-scrollbar-thumb {
-    background: #c1c1c1;
+    background: var(--tblr-gray-400);
     border-radius: 3px;
 }
 
 .image-list-panel .card-body::-webkit-scrollbar-thumb:hover {
-    background: #a8a8a8;
+    background: var(--tblr-gray-500);
 }
 
 /* 加载状态 */
@@ -150,15 +150,15 @@
     align-items: center;
     justify-content: center;
     height: 200px;
-    color: #6c757d;
+    color: var(--tblr-secondary);
 }
 
 .loading::after {
     content: "";
     width: 20px;
     height: 20px;
-    border: 2px solid #f3f3f3;
-    border-top: 2px solid #007bff;
+    border: 2px solid var(--tblr-border-color);
+    border-top: 2px solid var(--tblr-primary);
     border-radius: 50%;
     animation: spin 1s linear infinite;
     margin-left: 10px;
@@ -173,7 +173,7 @@
 .keypoints-list {
     margin-top: 5px;
     padding-top: 5px;
-    border-top: 1px solid #eee;
+    border-top: 1px solid var(--tblr-border-color);
 }
 
 .keypoints-container {
@@ -203,7 +203,7 @@
     margin: 0 5px;
     font-size: 11px;
     border-radius: 3px;
-    border: 1px solid #ccc;
+    border: 1px solid var(--tblr-border-color);
 }
 
 .keypoint-visibility-text {
@@ -214,16 +214,16 @@
 }
 
 .visibility-visible {
-    background-color: #d4edda;
-    color: #155724;
+    background-color: var(--tblr-green-lt);
+    color: var(--tblr-green);
 }
 
 .visibility-occluded {
-    background-color: #fff3cd;
-    color: #856404;
+    background-color: var(--tblr-yellow-lt);
+    color: var(--tblr-yellow);
 }
 
 .visibility-hidden {
-    background-color: #f8d7da;
-    color: #721c24;
+    background-color: var(--tblr-red-lt);
+    color: var(--tblr-red);
 }

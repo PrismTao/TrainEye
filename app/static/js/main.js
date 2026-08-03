@@ -92,8 +92,10 @@ function getCurrentUser() {
                     adminNotice.className = 'admin-notice';
                     adminNotice.style.display = 'none';
                     adminNotice.innerHTML = `
-                        <div class="alert alert-info p-2 m-2">
-                            <a href="#" onclick="loadPage('user-management'); return false;">管理入口</a>
+                        <div class="p-2 m-2">
+                            <a href="#" class="link-secondary small" onclick="loadPage('user-management'); return false;">
+                                <i class="bi bi-gear"></i> 管理入口
+                            </a>
                         </div>
                     `;
                     document.body.appendChild(adminNotice);

@@ -92,7 +92,7 @@ class OnlineAnnotation {
                             row.innerHTML = `
                                 <td>${project.name}</td>
                                 <td>${project.description || '-'}</td>
-                                <td><span class="badge bg-info">${projectTypeText}</span></td>
+                                <td><span class="badge bg-blue-lt text-blue">${projectTypeText}</span></td>
                                 <td>${project.classes.length}</td>
                                 <td>${stats.total_images || 0}</td>
                                 <td>${stats.completed_images || 0}</td>
@@ -105,13 +105,13 @@ class OnlineAnnotation {
                                 </td>
                                 <td><span class="badge ${this.getStatusBadgeClass(project.status)}">${this.getStatusText(project.status)}</span></td>
                                 <td>
-                                    <div class="btn-group">
+                                    <div class="btn-list">
                                         <a href="/static/annotation.html?project_id=${project.id}" target="_blank" class="btn btn-sm btn-primary">开始标注</a>
-                                        <button class="btn btn-sm btn-info" onclick="onlineAnnotation.scanProjectImages('${project.id}')">扫描图片</button>
-                                        <button class="btn btn-sm btn-success" onclick="onlineAnnotation.exportAnnotations('${project.id}')">导出标注</button>
-                                        <button class="btn btn-sm btn-warning" onclick="onlineAnnotation.exportToDataset('${project.id}')">导出为数据集</button>
-                                        <button class="btn btn-sm btn-secondary" onclick="onlineAnnotation.showExpandDataModal('${project.id}', '${project.name}')">扩充数据</button>
-                                        <button class="btn btn-sm btn-danger" onclick="onlineAnnotation.deleteAnnotationProject('${project.id}')">删除</button>
+                                        <button class="btn btn-sm btn-outline-primary" onclick="onlineAnnotation.scanProjectImages('${project.id}')">扫描图片</button>
+                                        <button class="btn btn-sm btn-outline-primary" onclick="onlineAnnotation.exportAnnotations('${project.id}')">导出标注</button>
+                                        <button class="btn btn-sm btn-outline-secondary" onclick="onlineAnnotation.exportToDataset('${project.id}')">导出为数据集</button>
+                                        <button class="btn btn-sm btn-outline-secondary" onclick="onlineAnnotation.showExpandDataModal('${project.id}', '${project.name}')">扩充数据</button>
+                                        <button class="btn btn-sm btn-outline-danger" onclick="onlineAnnotation.deleteAnnotationProject('${project.id}')">删除</button>
                                     </div>
                                 </td>
                             `;
@@ -124,20 +124,20 @@ class OnlineAnnotation {
                             row.innerHTML = `
                                 <td>${project.name}</td>
                                 <td>${project.description || '-'}</td>
-                                <td><span class="badge bg-info">${projectTypeText}</span></td>
+                                <td><span class="badge bg-blue-lt text-blue">${projectTypeText}</span></td>
                                 <td>${project.classes.length}</td>
                                 <td>-</td>
                                 <td>-</td>
                                 <td>-</td>
                                 <td><span class="badge bg-secondary">未知</span></td>
                                 <td>
-                                    <div class="btn-group">
+                                    <div class="btn-list">
                                         <a href="/static/annotation.html?project_id=${project.id}" target="_blank" class="btn btn-sm btn-primary">开始标注</a>
-                                        <button class="btn btn-sm btn-info" onclick="onlineAnnotation.scanProjectImages('${project.id}')">扫描图片</button>
-                                        <button class="btn btn-sm btn-success" onclick="onlineAnnotation.exportAnnotations('${project.id}')">导出</button>
-                                        <button class="btn btn-sm btn-warning" onclick="onlineAnnotation.exportToDataset('${project.id}')">导出为数据集</button>
-                                        <button class="btn btn-sm btn-secondary" onclick="onlineAnnotation.showExpandDataModal('${project.id}', '${project.name}')">扩充数据</button>
-                                        <button class="btn btn-sm btn-danger" onclick="onlineAnnotation.deleteAnnotationProject('${project.id}')">删除</button>
+                                        <button class="btn btn-sm btn-outline-primary" onclick="onlineAnnotation.scanProjectImages('${project.id}')">扫描图片</button>
+                                        <button class="btn btn-sm btn-outline-primary" onclick="onlineAnnotation.exportAnnotations('${project.id}')">导出标注</button>
+                                        <button class="btn btn-sm btn-outline-secondary" onclick="onlineAnnotation.exportToDataset('${project.id}')">导出为数据集</button>
+                                        <button class="btn btn-sm btn-outline-secondary" onclick="onlineAnnotation.showExpandDataModal('${project.id}', '${project.name}')">扩充数据</button>
+                                        <button class="btn btn-sm btn-outline-danger" onclick="onlineAnnotation.deleteAnnotationProject('${project.id}')">删除</button>
                                     </div>
                                 </td>
                             `;
@@ -150,7 +150,7 @@ class OnlineAnnotation {
                 console.error('Error loading annotation projects:', error);
                 const tableBody = document.getElementById('annotation-projects-table-body');
                 if (tableBody) {
-                    tableBody.innerHTML = '<tr><td colspan="8" class="text-center text-danger">加载标注项目失败</td></tr>';
+                    tableBody.innerHTML = '<tr><td colspan="8" class="text-center text-red">加载标注项目失败</td></tr>';
                 }
             });
     }
@@ -1386,27 +1386,27 @@ class OnlineAnnotation {
         }
     }
 
-    // 获取状态徽章样式
+    // 获取状态徽章样式（白色主题下使用 Tabler 柔和 light 变体）
     getStatusBadgeClass(status) {
         switch (status) {
             case 'processing':
             case 'pending':
-                return 'bg-warning';
+                return 'bg-yellow-lt text-yellow';
             case 'available':
             case 'completed':
             case 'inactive':
-                return 'bg-success';
+                return 'bg-green-lt text-green';
             case 'error':
             case 'failed':
-                return 'bg-danger';
+                return 'bg-red-lt text-red';
             case 'running':
             case 'training':
             case 'active':
-                return 'bg-primary';
+                return 'bg-blue-lt text-blue';
             case 'cancelled':
-                return 'bg-secondary';
+                return 'bg-secondary-lt text-secondary';
             default:
-                return 'bg-secondary';
+                return 'bg-secondary-lt text-secondary';
         }
     }
     
@@ -1537,7 +1537,7 @@ class OnlineAnnotation {
                 projectsList.innerHTML = '';
 
                 if (filteredProjects.length === 0) {
-                    projectsList.innerHTML = '<div class="alert alert-info">没有找到符合条件的项目</div>';
+                    projectsList.innerHTML = '<div class="alert alert-blue-lt">没有找到符合条件的项目</div>';
                     return;
                 }
 
@@ -1572,7 +1572,7 @@ class OnlineAnnotation {
                                 '<label class="form-check-label d-flex justify-content-between w-100" for="project-' + project.id + '">' +
                                     '<span>' +
                                         '<strong>' + project.name + '</strong> ' +
-                                        '<span class="badge bg-info ms-2">' + projectTypeText + '</span>' +
+                                        '<span class="badge bg-blue-lt text-blue ms-2">' + projectTypeText + '</span>' +
                                     '</span>' +
                                     '<span class="text-muted">' +
                                         project.classes.length + ' 类别, ' + (stats?.total_images || 0) + ' 图片 (' + (stats?.completed_images || 0) + ' 已标注)' +
@@ -1599,7 +1599,7 @@ class OnlineAnnotation {
                                 '<label class="form-check-label d-flex justify-content-between w-100" for="project-' + project.id + '">' +
                                     '<span>' +
                                         '<strong>' + project.name + '</strong> ' +
-                                        '<span class="badge bg-info ms-2">' + projectTypeText + '</span>' +
+                                        '<span class="badge bg-blue-lt text-blue ms-2">' + projectTypeText + '</span>' +
                                     '</span>' +
                                     '<span class="text-muted">' +
                                         project.classes.length + ' 类别, 0 图片 (0 已标注)' +
@@ -1655,7 +1655,7 @@ class OnlineAnnotation {
         const selectedTypes = [];
         selectedCheckboxes.forEach(checkbox => {
             const label = checkbox.nextElementSibling;
-            const typeBadge = label.querySelector('.badge.bg-info');
+                const typeBadge = label.querySelector('.badge.bg-blue-lt');
             if (typeBadge) {
                 // 从badge中获取类型文本，然后映射回实际类型
                 const typeText = typeBadge.textContent;
@@ -1792,7 +1792,7 @@ class OnlineAnnotation {
         const selectedTypes = [];
         selectedCheckboxes.forEach(checkbox => {
             const label = checkbox.nextElementSibling;
-            const typeBadge = label.querySelector('.badge.bg-info');
+                const typeBadge = label.querySelector('.badge.bg-blue-lt');
             if (typeBadge) {
                 const typeText = typeBadge.textContent;
                 const typeValue = this.getTypeValueFromText(typeText);

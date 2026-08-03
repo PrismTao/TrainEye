@@ -4,6 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>YOLO训练平台</title>
+    <script>
+        // 防闪烁：在CSS加载前从localStorage恢复主题
+        (function(){var t=localStorage.getItem('tblr-theme')||'light';document.documentElement.setAttribute('data-bs-theme',t);})();
+    </script>
     <!-- Tabler 1.4 (内置 Bootstrap 5.3.7) -->
     <link rel="stylesheet" href="static/libs/tabler.min.css">
     <link rel="stylesheet" href="static/libs/bootstrap-icons.css">
@@ -74,15 +78,15 @@
                             </a>
                         </li>
                         <li class="nav-item">
-                            <a class="nav-link" href="#" data-page="settings">
-                                <span class="nav-link-icon"><i class="bi bi-gear"></i></span>
-                                <span class="nav-link-title">设置</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
                             <a class="nav-link" href="#" data-page="monitoring">
                                 <span class="nav-link-icon"><i class="bi bi-activity"></i></span>
                                 <span class="nav-link-title">系统监控</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" href="#" data-page="settings">
+                                <span class="nav-link-icon"><i class="bi bi-gear"></i></span>
+                                <span class="nav-link-title">设置</span>
                             </a>
                         </li>
                     </ul>
@@ -97,6 +101,11 @@
                     <span class="navbar-toggler-icon"></span>
                 </button>
                 <div class="navbar-nav flex-row order-md-last">
+                    <div class="nav-item">
+                        <button class="nav-link px-2" id="theme-toggle" title="切换明暗主题">
+                            <i class="bi bi-moon"></i>
+                        </button>
+                    </div>
                     <div class="nav-item dropdown">
                         <a class="nav-link dropdown-toggle" href="#" id="userDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                             <i class="bi bi-person-circle"></i> <span id="current-username">加载中...</span>
@@ -146,12 +155,16 @@
 
     <!-- 设置页面模板 -->
     <template id="settings-template">
-        <div class="row mb-4">
-            <div class="col">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title"><i class="bi bi-gear"></i> 系统设置</h2>
+                </div>
+            </div>
+        </div>
+        <div class="row row-deck row-cards">
+            <div class="col-12">
                 <div class="card">
-                    <div class="card-header">
-                        <h4><i class="bi bi-gear"></i> 系统设置</h4>
-                    </div>
                     <div class="card-body">
                         
                         <!-- 调试设置部分 -->
@@ -186,17 +199,21 @@
 
     <!-- 用户管理页面模板 -->
     <template id="user-management-template">
-        <div class="row mb-4">
-            <div class="col">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title"><i class="bi bi-people"></i> 用户管理</h2>
+                </div>
+                <div class="col-auto">
+                    <button id="add-user-btn" class="btn btn-primary">
+                        <i class="bi bi-plus"></i> 添加用户
+                    </button>
+                </div>
+            </div>
+        </div>
+        <div class="row row-deck row-cards">
+            <div class="col-12">
                 <div class="card">
-                    <div class="card-header">
-                        <div class="d-flex justify-content-between align-items-center">
-                            <h4><i class="bi bi-people"></i> 用户管理</h4>
-                            <button id="add-user-btn" class="btn btn-primary">
-                                <i class="bi bi-plus"></i> 添加用户
-                            </button>
-                        </div>
-                    </div>
                     <div class="card-body">
                         <div class="table-responsive">
                             <table class="table table-striped">
@@ -225,15 +242,17 @@
     <!-- 页面模板 -->
     <!-- 数据集管理页面 -->
     <template id="datasets-template">
-        <div class="row mb-4">
-            <div class="col">
-                <h2>数据集管理</h2>
-            </div>
-            <div class="col-auto">
-                <div class="btn-group" role="group">
-                    <button class="btn btn-primary" id="add-dataset-btn">上传ZIP数据集</button>
-                    <button class="btn btn-success" id="import-local-dataset-btn">服务器数据集</button>
-                    <button class="btn btn-info" id="convert-coco-btn">COCO格式JSON转换</button>
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">数据集管理</h2>
+                </div>
+                <div class="col-auto">
+                    <div class="btn-group" role="group">
+                        <button class="btn btn-primary" id="add-dataset-btn">上传ZIP数据集</button>
+                        <button class="btn btn-success" id="import-local-dataset-btn">服务器数据集</button>
+                        <button class="btn btn-info" id="convert-coco-btn">COCO格式JSON转换</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -267,14 +286,16 @@
 
     <!-- 模型管理页面 -->
     <template id="models-template">
-        <div class="row mb-4">
-            <div class="col">
-                <h2>模型管理</h2>
-            </div>
-            <div class="col-auto">
-                <div class="btn-group" role="group">
-                    <button class="btn btn-primary" id="add-model-btn">添加模型</button>
-                    <button class="btn btn-success" id="load-default-models-btn">加载预置模型</button>
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">模型管理</h2>
+                </div>
+                <div class="col-auto">
+                    <div class="btn-group" role="group">
+                        <button class="btn btn-primary" id="add-model-btn">添加模型</button>
+                        <button class="btn btn-success" id="load-default-models-btn">加载预置模型</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -301,13 +322,15 @@
 
     <!-- 训练管理页面 -->
     <template id="training-template">
-        <div class="row mb-4">
-            <div class="col">
-                <h2>训练管理</h2>
-            </div>
-            <div class="col-auto">
-                <button class="btn btn-warning me-2" id="restart-tensorboard-btn">重启TensorBoard</button>
-                <button class="btn btn-primary" id="add-training-btn">创建训练任务</button>
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">训练管理</h2>
+                </div>
+                <div class="col-auto">
+                    <button class="btn btn-warning me-2" id="restart-tensorboard-btn">重启TensorBoard</button>
+                    <button class="btn btn-primary" id="add-training-btn">创建训练任务</button>
+                </div>
             </div>
         </div>
         <div class="table-responsive">
@@ -333,7 +356,17 @@
 
     <!-- 导出模型模态框内容 -->
     <template id="export-models-template">
-        <div class="container-fluid">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">模型导出</h2>
+                </div>
+            </div>
+        </div>
+        <div class="row row-deck row-cards">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-body">
             <div class="row">
                 <div class="col-12">
                     <p>请选择要导出的模型文件：</p>
@@ -378,13 +411,18 @@
                 </div>
             </div>
         </div>
+                </div>
+            </div>
+        </div>
     </template>
 
     <!-- 验证功能页面 -->
     <template id="detection-template">
-        <div class="row mb-4">
-            <div class="col">
-                <h2>验证功能</h2>
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">验证功能</h2>
+                </div>
             </div>
         </div>
         <div class="card">
@@ -562,9 +600,11 @@
 
     <!-- OpenCV 图像处理页面 -->
     <template id="opencv-template">
-        <div class="row mb-4">
-            <div class="col">
-                <h2>OpenCV 图像处理工具</h2>
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">OpenCV 图像处理工具</h2>
+                </div>
             </div>
         </div>
         <div class="card">
@@ -1041,9 +1081,11 @@
 
     <!-- 视频处理页面 -->
     <template id="video-template">
-        <div class="row mb-4">
-            <div class="col">
-                <h2>视频处理工具</h2>
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">视频处理工具</h2>
+                </div>
             </div>
         </div>
         <div class="card">
@@ -1671,6 +1713,17 @@
 
     <!-- 添加数据集模态框内容 -->
     <template id="add-dataset-template">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">上传数据集</h2>
+                </div>
+            </div>
+        </div>
+        <div class="row row-deck row-cards">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-body">
         <form id="add-dataset-form">
             <div class="mb-3">
                 <label for="dataset-name" class="form-label">数据集名称</label>
@@ -1762,10 +1815,25 @@
                 <div class="progress-details small text-muted"></div>
             </div>
         </form>
+                    </div>
+                </div>
+            </div>
+        </div>
     </template>
 
     <!-- 服务器数据集模态框内容 -->
     <template id="import-local-dataset-template">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">导入服务器数据集</h2>
+                </div>
+            </div>
+        </div>
+        <div class="row row-deck row-cards">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-body">
         <form id="import-local-dataset-form">
             <div class="mb-3">
                 <label for="local-dataset-name" class="form-label">数据集名称</label>
@@ -1881,10 +1949,26 @@
                 <strong>提示：</strong> 对于大型数据集，建议先保存至服务器datasets_import目录下，避免通过网页上传大文件。
             </div>
         </form>
+                    </div>
+                </div>
+            </div>
+        </div>
     </template>
 
     <!-- COCO格式JSON转换模态框内容 -->
     <template id="convert-coco-template">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <div class="page-pretitle">数据管理</div>
+                    <h2 class="page-title">COCO格式转换</h2>
+                </div>
+            </div>
+        </div>
+        <div class="row row-deck row-cards">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-body">
         <form id="convert-coco-form">
             <div class="mb-3">
                 <label for="coco-json-file" class="form-label">上传COCO格式JSON文件</label>
@@ -1960,10 +2044,25 @@
                 </div>
             </div>
         </form>
+                    </div>
+                </div>
+            </div>
+        </div>
     </template>
 
     <!-- 数据集分割模态框内容 -->
     <template id="split-dataset-template">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">数据集分割</h2>
+                </div>
+            </div>
+        </div>
+        <div class="row row-deck row-cards">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-body">
         <form id="split-dataset-form">
             <div class="alert alert-info">
                 <strong>提示：</strong> 分割操作将从训练集中随机选择一部分图像作为测试集。此操作不可逆，请确保已备份数据集。
@@ -2022,10 +2121,25 @@
                 </div>
             </div>
         </form>
+                    </div>
+                </div>
+            </div>
+        </div>
     </template>
 
     <!-- 添加模型模态框内容 -->
     <template id="add-model-template">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">添加模型</h2>
+                </div>
+            </div>
+        </div>
+        <div class="row row-deck row-cards">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-body">
         <form id="add-model-form">
             <div class="mb-3">
                 <label for="model-name" class="form-label">模型名称</label>
@@ -2062,10 +2176,25 @@
                 <div class="progress-bar" role="progressbar" style="width: 0%"></div>
             </div>
         </form>
+                    </div>
+                </div>
+            </div>
+        </div>
     </template>
 
     <!-- 创建训练任务模态框内容 -->
     <template id="add-training-template">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">新建训练</h2>
+                </div>
+            </div>
+        </div>
+        <div class="row row-deck row-cards">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-body">
         <form id="add-training-form">
             <div class="mb-3">
                 <label for="training-name" class="form-label">任务名称</label>
@@ -2232,116 +2361,124 @@
                 </div>
             </div>
         </form>
+                    </div>
+                </div>
+            </div>
+        </div>
     </template>
 
     <!-- 在线标注页面 -->
     <template id="annotation-template">
-        <div class="row mb-4">
-            <div class="col">
-                <h2>在线标注</h2>
-                <p class="lead">创建和管理标注项目，进行图像标注</p>
-            </div>
-            <div class="col-auto">
-                <div class="btn-group">
-                    <button class="btn btn-primary" id="create-annotation-project-btn">创建标注项目</button>
-                    <button class="btn btn-success" id="merge-annotation-projects-btn">合并标注项目</button>
-                    <button class="btn btn-info" id="sam3-config-btn">SAM3配置</button>
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <div class="page-pretitle">标注管理</div>
+                    <h2 class="page-title">在线标注</h2>
+                    <p class="text-muted">创建和管理标注项目，进行图像标注</p>
+                </div>
+                <div class="col-auto">
+                    <div class="btn-list">
+                        <button class="btn btn-primary" id="create-annotation-project-btn">
+                            <i class="bi bi-plus-lg me-1"></i>创建标注项目
+                        </button>
+                        <button class="btn btn-outline-primary" id="merge-annotation-projects-btn">
+                            <i class="bi bi-intersect me-1"></i>合并标注项目
+                        </button>
+                        <button class="btn btn-outline-secondary" id="sam3-config-btn">
+                            <i class="bi bi-sliders me-1"></i>SAM3配置
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
 
-        <div class="table-responsive mb-4">
-            <table class="table table-striped">
-                <thead>
-                    <tr>
-                        <th>项目名称</th>
-                        <th>描述</th>
-                        <th>类型</th>
-                        <th>类别数</th>
-                        <th>图片总数</th>
-                        <th>已完成</th>
-                        <th>进度</th>
-                        <th>状态</th>
-                        <th>操作</th>
-                    </tr>
-                </thead>
-                <tbody id="annotation-projects-table-body">
-                    <!-- 标注项目列表将通过JavaScript动态加载 -->
-                </tbody>
-            </table>
+        <div class="card mb-4">
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table table-striped">
+                    <thead>
+                        <tr>
+                            <th>项目名称</th>
+                            <th>描述</th>
+                            <th>类型</th>
+                            <th>类别数</th>
+                            <th>图片总数</th>
+                            <th>已完成</th>
+                            <th>进度</th>
+                            <th>状态</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody id="annotation-projects-table-body">
+                        <!-- 标注项目列表将通过JavaScript动态加载 -->
+                    </tbody>
+                </table>
+            </div>
         </div>
 
         <div class="card">
             <div class="card-header">
-                <h5>功能说明</h5>
+                <h3 class="card-title">功能说明</h3>
             </div>
             <div class="card-body">
                 <div class="row">
                     <div class="col-md-6">
-                        <h6>基本操作说明</h6>
-                        <ul>
-                            <li><kbd>A/D</kbd> - 切换图片</li>
-                            <li><kbd>W/S</kbd> - 切换类别</li>
-                            <li><kbd>1-9</kbd> - 选择类别</li>
-                            <li><kbd>鼠标滚轮</kbd> - 放大缩小图片</li>
+                        <h4>基本操作说明</h4>
+                        <ul class="list-unstyled">
+                            <li class="mb-2"><kbd>A/D</kbd> - 切换图片</li>
+                            <li class="mb-2"><kbd>W/S</kbd> - 切换类别</li>
+                            <li class="mb-2"><kbd>1-9</kbd> - 选择类别</li>
+                            <li class="mb-2"><kbd>鼠标滚轮</kbd> - 放大缩小图片</li>
                         </ul>
                     </div>
                     <div class="col-md-6">
-                        <h6>其他操作</h6>
-                        <ul>
-                            <li><kbd>G</kbd> - 辅助线开关</li>
-                            <li><kbd>空格</kbd> - 切换到抓手</li>
-                            <li><kbd>Ctrl+鼠标点击</kbd>选中标注框</li>
-                            <li><kbd>Delete</kbd> - 删除选中框</li>
+                        <h4>其他操作</h4>
+                        <ul class="list-unstyled">
+                            <li class="mb-2"><kbd>G</kbd> - 辅助线开关</li>
+                            <li class="mb-2"><kbd>空格</kbd> - 切换到抓手</li>
+                            <li class="mb-2"><kbd>Ctrl+鼠标点击</kbd>选中标注框</li>
+                            <li class="mb-2"><kbd>Delete</kbd> - 删除选中框</li>
                         </ul>
                     </div>
                 </div>
-                <div class="row mt-4">
+                <div class="hr-text mt-4 mb-4">标注模式说明</div>
+                <div class="row g-4">
                     <div class="col-12">
-                        <h6 class="text-primary mb-2">实例分割标注说明</h6>
-                        <div class="alert alert-info small p-3 mb-0">
-                            <p class="mb-1"><strong>标注流程：</strong>选择类别后点击画布开始进行多边形标注，双击最后一点或按回车键完成多边形闭合</p>
-                            <p class="mb-1"><strong>编辑已有标注：</strong>按住键盘ctrl+点击选中已标注的多边形后，可移动、删除当前标注或移动顶点，编辑过程ctrl键不能松开</p>
-                            <p class="mb-0"><strong>注意事项：</strong>保存前确保所有多边形已正确闭合，未闭合的多边形将无法保存</p>
-                        </div>
+                        <h4 class="mb-2">实例分割标注说明</h4>
+                        <p class="text-secondary small mb-1"><strong>标注流程：</strong>选择类别后点击画布开始进行多边形标注，双击最后一点或按回车键完成多边形闭合</p>
+                        <p class="text-secondary small mb-1"><strong>编辑已有标注：</strong>按住键盘ctrl+点击选中已标注的多边形后，可移动、删除当前标注或移动顶点，编辑过程ctrl键不能松开</p>
+                        <p class="text-secondary small mb-0"><strong>注意事项：</strong>保存前确保所有多边形已正确闭合，未闭合的多边形将无法保存</p>
                     </div>
                     <div class="col-12">
-                        <h6 class="text-primary mb-2">SAM3功能说明</h6>
-                        <div class="alert alert-info small p-3 mb-0">
-                            <p class="mb-1"><strong>配置：</strong>第一次配置建议验证一次，如果首次验证通过，后期修改模型地址（文件没变只是更改地址）分辨率、半精度可以不用验证直接保存</p>
-                            <p class="mb-1"><strong>使用：</strong>实例分割标注界面点击启用SAM3、选择工具后点击或者框选需要分割的位置，点击执行分割，点击关闭SAM3后可以切换回手动实例分割工具</p>
-                            <p class="mb-0"><strong>快捷键：</strong>启用SAM3后，键盘F可以快速打开文本提示框</p>
-                        </div>
+                        <h4 class="mb-2">SAM3功能说明</h4>
+                        <p class="text-secondary small mb-1"><strong>配置：</strong>第一次配置建议验证一次，如果首次验证通过，后期修改模型地址（文件没变只是更改地址）分辨率、半精度可以不用验证直接保存</p>
+                        <p class="text-secondary small mb-1"><strong>使用：</strong>实例分割标注界面点击启用SAM3、选择工具后点击或者框选需要分割的位置，点击执行分割，点击关闭SAM3后可以切换回手动实例分割工具</p>
+                        <p class="text-secondary small mb-0"><strong>快捷键：</strong>启用SAM3后，键盘F可以快速打开文本提示框</p>
                     </div>
                     <div class="col-12">
-                        <h6 class="text-primary mb-2">旋转框OBB标注说明</h6>
-                        <div class="alert alert-info small p-3 mb-0">
-                            <p class="mb-0"><strong>注意事项：</strong>完成标注后，在矩形框的两侧有旋转按钮，点击拖动可以进行旋转操作</p>
-                            <p class="mb-0"><strong>快捷键：</strong>选中标注后，Q、E可以分别进行逆时针和顺时针5°的旋转</p>
-                        </div>
+                        <h4 class="mb-2">旋转框OBB标注说明</h4>
+                        <p class="text-secondary small mb-1"><strong>注意事项：</strong>完成标注后，在矩形框的两侧有旋转按钮，点击拖动可以进行旋转操作</p>
+                        <p class="text-secondary small mb-0"><strong>快捷键：</strong>选中标注后，Q、E可以分别进行逆时针和顺时针5°的旋转</p>
                     </div>
                     <div class="col-12">
-                        <h6 class="text-primary mb-2">关键点Pose标注说明</h6>
-                        <div class="alert alert-info small p-3 mb-0">
-                            <p class="mb-1"><strong>标注流程：</strong>矩形框模式(快捷键Q)、关键点模式（快捷键E），先切换为矩形框模式进行矩形框标注，在框内添加关键点。</p>
-                            <p class="mb-1"><strong>关键点约束：</strong>关键点必须位于矩形框内部，拖拽时会自动限制在框内范围。重叠的框内进行关键点标注会提示用户选择需要标注的准确矩形框。</p>
-                            <p class="mb-1"><strong>可见性控制：</strong>在列表中对关键点进行可见性选项控制，标注关键点不足设置的数量时，导出的标注文件会自动补0并且可见性也为0。</p>
-                            <p class="mb-0"><strong>注意事项：</strong>每个类别有预定义的关键点数量限制，请按照配置顺序添加关键点。</p>
-                        </div>
+                        <h4 class="mb-2">关键点Pose标注说明</h4>
+                        <p class="text-secondary small mb-1"><strong>标注流程：</strong>矩形框模式(快捷键Q)、关键点模式（快捷键E），先切换为矩形框模式进行矩形框标注，在框内添加关键点。</p>
+                        <p class="text-secondary small mb-1"><strong>关键点约束：</strong>关键点必须位于矩形框内部，拖拽时会自动限制在框内范围。重叠的框内进行关键点标注会提示用户选择需要标注的准确矩形框。</p>
+                        <p class="text-secondary small mb-1"><strong>可见性控制：</strong>在列表中对关键点进行可见性选项控制，标注关键点不足设置的数量时，导出的标注文件会自动补0并且可见性也为0。</p>
+                        <p class="text-secondary small mb-0"><strong>注意事项：</strong>每个类别有预定义的关键点数量限制，请按照配置顺序添加关键点。</p>
                     </div>
                 </div>
-            </div>
-        </div>
             </div>
         </div>
     </template>
 
     <!-- 目标追踪页面 -->
     <template id="tracking-template">
-        <div class="row mb-4">
-            <div class="col">
-                <h2>目标追踪</h2>
-                <p class="lead">基于Transformer的目标追踪功能</p>
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">目标追踪</h2>
+                    <p class="text-muted">基于Transformer的目标追踪功能</p>
+                </div>
             </div>
         </div>
 
@@ -2457,6 +2594,17 @@
 
     <!-- 合并标注项目模态框内容 -->
     <template id="merge-annotation-projects-template">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">合并标注项目</h2>
+                </div>
+            </div>
+        </div>
+        <div class="row row-deck row-cards">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-body">
         <form id="merge-annotation-projects-form">
             <div class="mb-3">
                 <label for="target-project-name" class="form-label">新项目名称</label>
@@ -2521,10 +2669,25 @@
                 <div id="merge-summary-content"></div>
             </div>
         </form>
+                    </div>
+                </div>
+            </div>
+        </div>
     </template>
 
     <!-- SAM3配置模态框内容 -->
     <template id="sam3-config-template">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">SAM3配置</h2>
+                </div>
+            </div>
+        </div>
+        <div class="row row-deck row-cards">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-body">
         <form id="sam3-config-form">
             <div class="mb-3">
                 <label for="sam3-model-path" class="form-label">SAM3模型路径</label>
@@ -2555,10 +2718,25 @@
                 <div class="validation-message"></div>
             </div>
         </form>
+                    </div>
+                </div>
+            </div>
+        </div>
     </template>
 
     <!-- 创建标注项目模态框内容 -->
     <template id="create-annotation-project-template">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">创建标注项目</h2>
+                </div>
+            </div>
+        </div>
+        <div class="row row-deck row-cards">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-body">
         <form id="create-annotation-project-form">
             <div class="mb-3">
                 <label for="annotation-project-name" class="form-label">项目名称</label>
@@ -2665,7 +2843,7 @@
                             </div>
                             <div class="form-text">选择包含图片的服务器目录</div>
                             <div id="directory-scan-result" class="mt-2" style="display: none;">
-                                <div class="alert alert-info">
+                                <div class="alert alert-blue-lt">
                                     <strong>扫描结果：</strong> 找到 <span id="directory-image-count">0</span> 张图片
                                 </div>
                             </div>
@@ -2690,7 +2868,7 @@
                             <input class="form-control" type="file" id="annotation-images-folder" webkitdirectory directory multiple>
                             <div class="form-text">选择包含图片的本地目录，支持jpg、png、bmp、webp格式</div>
                             <div id="folder-scan-result" class="mt-2" style="display: none;">
-                                <div class="alert alert-info">
+                                <div class="alert alert-blue-lt">
                                     <strong>扫描结果：</strong> 找到 <span id="folder-image-count">0</span> 张图片
                                 </div>
                             </div>
@@ -2707,22 +2885,28 @@
                 <div id="annotation-upload-status" class="text-muted">准备上传...</div>
             </div>
         </form>
+                    </div>
+                </div>
+            </div>
+        </div>
     </template>
 
     <!-- 系统监控页面 -->
     <template id="monitoring-template">
-        <div class="row mb-4">
-            <div class="col">
-                <h2>系统监控</h2>
-                <p class="lead">实时监控系统资源使用情况</p>
-            </div>
-            <div class="col-auto">
-                <button class="btn btn-primary me-2" id="refresh-monitoring-btn">
-                    <i class="bi bi-arrow-repeat"></i> 刷新
-                </button>
-                <button class="btn btn-secondary" id="toggle-monitoring-btn">
-                    <i class="bi bi-power"></i> <span id="monitoring-status-text">关闭监控</span>
-                </button>
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <h2 class="page-title">系统监控</h2>
+                    <p class="text-muted">实时监控系统资源使用情况</p>
+                </div>
+                <div class="col-auto">
+                    <button class="btn btn-primary me-2" id="refresh-monitoring-btn">
+                        <i class="bi bi-arrow-repeat"></i> 刷新
+                    </button>
+                    <button class="btn btn-secondary" id="toggle-monitoring-btn">
+                        <i class="bi bi-power"></i> <span id="monitoring-status-text">关闭监控</span>
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -2860,6 +3044,26 @@
             .catch(error => {
                 console.error('Error loading modals.html:', error);
             });
+    </script>
+    <script>
+        // 明暗主题切换
+        (function(){
+            var toggle = document.getElementById('theme-toggle');
+            if (!toggle) return;
+            var icon = toggle.querySelector('i');
+            function updateIcon() {
+                var theme = document.documentElement.getAttribute('data-bs-theme');
+                icon.className = theme === 'dark' ? 'bi bi-sun' : 'bi bi-moon';
+            }
+            updateIcon();
+            toggle.addEventListener('click', function() {
+                var current = document.documentElement.getAttribute('data-bs-theme');
+                var next = current === 'dark' ? 'light' : 'dark';
+                document.documentElement.setAttribute('data-bs-theme', next);
+                localStorage.setItem('tblr-theme', next);
+                updateIcon();
+            });
+        })();
     </script>
 </body>
 </html>
