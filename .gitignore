@@ -1,18 +1,52 @@
-# Build and Release Folders
-bin-debug/
-bin-release/
-[Oo]bj/
-[Bb]in/
+# 所有说明文档
+*.md
 
-# Other files and folders
-.settings/
+# 开发测试文件
+dev-test/
 
-# Executables
-*.swf
-*.air
-*.ipa
-*.apk
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+ENV/
 
-# Project files, i.e. `.project`, `.actionScriptProperties` and `.flexProperties`
-# should NOT be excluded as they contain compiler settings and other important
-# information for Eclipse / Flash Builder.
+# 项目特定文件
+app/static/uploads/*
+app/static/datasets/*
+app/static/models/*
+app/static/results/*
+app/static/video_frames/*
+logs/*
+*.log
+packages/*
+yolov8n/*
+datasets_import/*
+app/static/temp/*
+dl/*
+app/static/annotations/*
+/yolopose/*
+app/static/augmented_datasets/*
+app/static/advanced_augmentations/*
+app/static/processed_images/*
+bak/
+models/
+
+# 数据库
+postgres_data/
+
+# 环境文件
+.env
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# 系统文件
+.DS_Store
+Thumbs.db
+sam3_config.json
