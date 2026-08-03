@@ -30,7 +30,7 @@ print(f"任务名称: {task.name}")
 print(f"当前状态: {task.status}")
 
 # 模型文件路径
-output_dir = r"D:\项目开发\Myolotrain\app\static\models\training_a440da88-2bf4-4017-96d9-47877163cf4b"
+output_dir = r"D:\项目开发\TrainEye\app\static\models\training_a440da88-2bf4-4017-96d9-47877163cf4b"
 best_model_path = os.path.join(output_dir, "exp", "weights", "best.pt")
 last_model_path = os.path.join(output_dir, "exp", "weights", "last.pt")
 

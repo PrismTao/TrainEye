@@ -50,9 +50,11 @@ except AttributeError:
 # 使用Python解释器运行yolo模块，确保使用虚拟环境中的ultralytics
 try:
     subprocess.run(['yolo', 'settings', 'tensorboard=true'], check=True)
-except subprocess.CalledProcessError as e:
+except (subprocess.CalledProcessError, FileNotFoundError, OSError) as e:
+    # FileNotFoundError/OSError: yolo CLI 不在 PATH 中（venv 未 activate）
+    # CalledProcessError: 命令执行返回非零退出码
+    # tensorboard 设置非关键功能，失败不阻断启动
     print(f"警告: 设置TensorBoard时出错: {e}")
-    # 继续执行，即使设置失败
 
 # 导入可能需要的PyTorch和Ultralytics模型类
 try:

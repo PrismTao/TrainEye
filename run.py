@@ -1,3 +1,12 @@
+import os
+import sys
+
+# 确保虚拟环境 bin 目录在 PATH 中（PyCharm 运行配置用 SDK_HOME 指定解释器，
+# 不 activate venv，导致 yolo/pip/tensorboard 等 venv/bin 下的 CLI 找不到）
+_venv_bin = os.path.dirname(sys.executable)
+if _venv_bin not in os.environ.get('PATH', '').split(os.pathsep):
+    os.environ['PATH'] = _venv_bin + os.pathsep + os.environ.get('PATH', '')
+
 import logging
 import uvicorn
 from app.db.init_db import init_db

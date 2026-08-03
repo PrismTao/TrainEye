@@ -29,7 +29,7 @@ if __name__ == '__main__':
     print('=== 生成测试TensorBoard日志 ===')
     
     # 使用原始字符串语法来避免转义问题
-    log_dir = r'D:\项目开发\Myolotrain\app\static\models\training_6a1741ee-b8e0-402b-9342-0f84a10b6076\exp'
+    log_dir = r'D:\项目开发\TrainEye\app\static\models\training_6a1741ee-b8e0-402b-9342-0f84a10b6076\exp'
     print(f'日志目录: {log_dir}')
     
     # 确保目录存在
