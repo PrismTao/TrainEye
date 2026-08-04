@@ -79,22 +79,22 @@
     </style>
 </head>
 <body>
-    <header class="navbar navbar-expand-sm d-print-none border-bottom">
+    <!--<header class="navbar navbar-expand-sm d-print-none border-bottom">
         <div class="container-fluid">
             <a href="/" class="navbar-brand">
                 <i class="bi bi-arrow-left me-2"></i>TrainEye
             </a>
-            <div class="navbar-nav flex-row order-md-last">
+            <div class="navbar-nav flex-row order-md-last ">
                 <span class="nav-link text-muted">
                     <i class="bi bi-pencil-square me-1"></i>在线标注工具
                 </span>
             </div>
         </div>
-    </header>
+    </header>-->
     <div class="container-fluid py-3">
         <div class="row">
             <!-- 左侧工具栏 -->
-            <div class="col-md-3">
+            <div class="col-md-2">
                 <div class="card">
                     <div class="card-header">
                         <h5><i class="bi bi-diagram-3"></i> 项目信息</h5>
@@ -153,15 +153,15 @@
             </div>
 
             <!-- 中间图片区域 -->
-            <div class="col-md-6">
+            <div class="col-md-8">
                 <div class="toolbar">
-                    <div class="row align-items-center">
+                    <div class="row flex-grow-1">
                         <div class="col-md-6">
-                            <h4 id="current-image-name">请选择图片</h4>
+                            <h4 id="current-image-name" style="line-height: 40px;">请选择图片</h4>
                         </div>
-                        <div class="col-md-6 text-end">
+                        <div class="col-md-6 d-flex justify-content-end">
                             <!-- 当前图片操作按钮组 -->
-                            <div class="btn-list" style="width: 300px;flex-wrap:nowrap;">
+                            <div class="btn-list" style="width: 350px;flex-wrap:nowrap;">
                                 <button id="save-annotation" class="btn btn-primary me-2">
                                     <i class="bi bi-save"></i> 保存标注
                                 </button>
@@ -244,7 +244,7 @@
             </div>
 
             <!-- 右侧图片列表 -->
-            <div class="col-md-3">
+            <div class="col-md-2">
                 <!-- 批量操作区域 -->
                 <div class="card mb-3">
                     <div class="card-header">
