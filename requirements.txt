@@ -1,7 +1,12 @@
 # =============================================
-# 深度学习框架 - GPU支持
+# 深度学习框架
 # =============================================
-# 需要单独安装torch
+# macOS Intel (x86_64): PyTorch 最高 2.2.2, torchvision 0.17.2, torchaudio 2.2.2
+# macOS Apple Silicon / Linux / Windows: 可安装 PyTorch 2.3+
+# pip install torch torchvision torchaudio
+torch>=2.2.0
+torchvision>=0.17.0
+torchaudio>=2.2.0
 
 #华为昇腾需要单独安装：
 #torch_npu

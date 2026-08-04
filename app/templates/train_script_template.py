@@ -177,8 +177,11 @@ def main():
 
             # 在PyTorch 2.6+中，可以使用weights_only=False参数代替添加安全全局变量
             print('\n=== 使用weights_only=False参数加载模型，避免安全全局变量问题 ===')
-        except ImportError as e:
-            print('\n=== 警告: 无法导入所需类: ' + str(e) + ' ===')
+        except (ImportError, AttributeError) as e:
+            # AttributeError: PyTorch < 2.3 没有 add_safe_globals API，weights_only=False 已覆盖
+            # ImportError: 某些 ultralytics 模块路径可能不同
+            print('\n=== 警告: 跳过安全全局变量设置: ' + str(e) + ' ===')
+            print('=== 已使用 weights_only=False 参数加载模型，无需 add_safe_globals ===')
 
         # 导入 YOLO
         print('\n=== 导入 YOLO 模块 ===')

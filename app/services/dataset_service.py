@@ -118,21 +118,46 @@ def process_dataset_files(dataset_dir: Path) -> Dict[str, str]:
 
 def process_dataset_structure(dataset_dir: Path) -> Dict[str, Any]:
     """
-    处理数据集结构，确保train、val和test目录存在
+    处理数据集结构，确保train、val和test目录存在。
+    如果根目录 images/ 下有图片但 train/images/ 为空，自动移动到 train/images/。
     """
-    # 检查并创建必要的目录
     train_images_dir = dataset_dir / "train" / "images"
     val_images_dir = dataset_dir / "val" / "images"
     test_images_dir = dataset_dir / "test" / "images"
+    train_labels_dir = dataset_dir / "train" / "labels"
+    val_labels_dir = dataset_dir / "val" / "labels"
+    test_labels_dir = dataset_dir / "test" / "labels"
 
     os.makedirs(train_images_dir, exist_ok=True)
     os.makedirs(val_images_dir, exist_ok=True)
     os.makedirs(test_images_dir, exist_ok=True)
+    os.makedirs(train_labels_dir, exist_ok=True)
+    os.makedirs(val_labels_dir, exist_ok=True)
+    os.makedirs(test_labels_dir, exist_ok=True)
 
-    # 确保标签目录存在
-    os.makedirs(dataset_dir / "train" / "labels", exist_ok=True)
-    os.makedirs(dataset_dir / "val" / "labels", exist_ok=True)
-    os.makedirs(dataset_dir / "test" / "labels", exist_ok=True)
+    # 如果根目录 images/ 下有图片但 train/images/ 为空，自动迁移
+    root_images_dir = dataset_dir / "images"
+    root_labels_dir = dataset_dir / "labels"
+    if root_images_dir.exists():
+        root_images = [f for f in root_images_dir.iterdir()
+                       if f.is_file() and f.suffix.lower() in [".jpg", ".jpeg", ".png", ".bmp", ".webp"]]
+        train_images_existing = list(train_images_dir.glob("*.*"))
+        if root_images and not train_images_existing:
+            for img_file in root_images:
+                shutil.copy2(str(img_file), str(train_images_dir / img_file.name))
+                label_file = root_labels_dir / (img_file.stem + ".txt")
+                if label_file.exists():
+                    shutil.copy2(str(label_file), str(train_labels_dir / label_file.name))
+
+    # 如果 val/images/ 为空但 train/images/ 有图片，复制一份到 val（YOLO 要求 val 非空）
+    val_images_existing = list(val_images_dir.glob("*.*"))
+    if not val_images_existing:
+        train_images_for_val = list(train_images_dir.glob("*.*"))
+        for img_file in train_images_for_val:
+            shutil.copy2(str(img_file), str(val_images_dir / img_file.name))
+            label_file = train_labels_dir / (img_file.stem + ".txt")
+            if label_file.exists():
+                shutil.copy2(str(label_file), str(val_labels_dir / label_file.name))
 
     # 统计图像数量
     train_images = list(train_images_dir.glob("*.*"))
@@ -762,6 +787,9 @@ async def create_dataset(
         if image_count == 0:
             print("Warning: No images found in the dataset. This might indicate a problem with the dataset structure.")
 
+        # 先自动迁移根目录 images/ 下的图片到 train/images/
+        structure_info = process_dataset_structure(dataset_dir)
+
         # 如果启用自动分割，执行分割
         if split_dataset_enabled:
             # 检查比例总和是否为1
@@ -777,14 +805,12 @@ async def create_dataset(
                 val_ratio=val_ratio,
                 test_ratio=test_ratio,
                 random_seed=random_seed,
-                mode="redistribute"  # 对新导入的数据集重新分配所有图像
+                mode="redistribute"
             )
 
             # 更新图像计数
             image_count = split_result["total"]
         else:
-            # 处理数据集结构，确保目录存在
-            structure_info = process_dataset_structure(dataset_dir)
             image_count = structure_info["total_count"]
 
         # Create dataset.yaml file
@@ -1285,6 +1311,9 @@ def register_external_dataset(
     os.makedirs(path_obj / "val" / "labels", exist_ok=True)
     os.makedirs(path_obj / "test" / "labels", exist_ok=True)
 
+    # 自动迁移根目录 images/ 下的图片到 train/images/
+    process_dataset_structure(path_obj)
+
     # 创建默认的classes.txt文件（如果不存在）
     classes_file = path_obj / "classes.txt"
     classes = ["object"]
@@ -1423,18 +1452,12 @@ def import_local_dataset(
             print(f"After splitting, counted images: train={train_images_count}, val={val_images_count}, test={test_images_count}, total={total_images_count}")
             image_count = total_images_count
         else:
-            # 手动计算图像数量
-            train_dir = source_dir / "train" / "images"
-            val_dir = source_dir / "val" / "images"
-            test_dir = source_dir / "test" / "images"
-
-            train_images_count = len([f for f in train_dir.glob("*.*")
-                                    if f.is_file() and f.suffix.lower() in [".jpg", ".jpeg", ".png", ".bmp", ".webp"]]) if train_dir.exists() else 0
-            val_images_count = len([f for f in val_dir.glob("*.*")
-                                  if f.is_file() and f.suffix.lower() in [".jpg", ".jpeg", ".png", ".bmp", ".webp"]]) if val_dir.exists() else 0
-            test_images_count = len([f for f in test_dir.glob("*.*")
-                                   if f.is_file() and f.suffix.lower() in [".jpg", ".jpeg", ".png", ".bmp", ".webp"]]) if test_dir.exists() else 0
-            total_images_count = train_images_count + val_images_count + test_images_count
+            # 自动迁移根目录 images/ 下的图片到 train/images/
+            structure_info = process_dataset_structure(source_dir)
+            train_images_count = structure_info["train_count"]
+            val_images_count = structure_info["val_count"]
+            test_images_count = structure_info["test_count"]
+            total_images_count = structure_info["total_count"]
             image_count = total_images_count
 
         # 检查是否存在dataset.yaml文件
@@ -1541,22 +1564,11 @@ def delete_dataset(db: Session, dataset_id: str) -> Dataset:
     tasks = db.query(training_task.model).filter(training_task.model.dataset_id == dataset_id).all()
 
     if tasks:
-        # 检查是否有正在运行的训练任务
-        running_tasks = [task for task in tasks if task.status in ["running", "training", "downloading_model", "pending"]]
-
-        if running_tasks:
-            # 如果有正在运行的训练任务，拒绝删除
-            task_ids = [str(task.id) for task in running_tasks]
-            raise HTTPException(
-                status_code=400,
-                detail=f"无法删除数据集，因为有训练任务正在使用它: {', '.join(task_ids)}",
-            )
-
-        # 如果有已完成或失败的训练任务，列出它们
-        completed_tasks = [task for task in tasks if task.status not in ["running", "training", "downloading_model", "pending"]]
-        if completed_tasks:
-            task_ids = [str(task.id) for task in completed_tasks]
-            print(f"警告: 删除数据集 {dataset_id} 将影响以下训练任务: {', '.join(task_ids)}")
+        task_names = [task.name for task in tasks]
+        raise HTTPException(
+            status_code=400,
+            detail=f"无法删除数据集，因为它被以下训练任务使用: {', '.join(task_names)}。请先删除或解除关联这些训练任务。",
+        )
 
     # 检查是否是外部数据集
     is_external = getattr(db_dataset, 'is_external', False)
@@ -1672,14 +1684,12 @@ def import_external_dataset(
             print(f"After splitting, counted images: train={train_images_count}, val={val_images_count}, test={test_images_count}, total={total_images_count}")
             image_count = total_images_count
         else:
-            # 手动计算图像数量
-            train_images_count = len([f for f in train_dir.glob("*.*")
-                                    if f.is_file() and f.suffix.lower() in [".jpg", ".jpeg", ".png", ".bmp", ".webp"]]) if train_dir.exists() else 0
-            val_images_count = len([f for f in val_dir.glob("*.*")
-                                  if f.is_file() and f.suffix.lower() in [".jpg", ".jpeg", ".png", ".bmp", ".webp"]]) if val_dir.exists() else 0
-            test_images_count = len([f for f in test_dir.glob("*.*")
-                                   if f.is_file() and f.suffix.lower() in [".jpg", ".jpeg", ".png", ".bmp", ".webp"]]) if test_dir.exists() else 0
-            total_images_count = train_images_count + val_images_count + test_images_count
+            # 自动迁移根目录 images/ 下的图片到 train/images/
+            structure_info = process_dataset_structure(path_obj)
+            train_images_count = structure_info["train_count"]
+            val_images_count = structure_info["val_count"]
+            test_images_count = structure_info["test_count"]
+            total_images_count = structure_info["total_count"]
             image_count = total_images_count
 
         # 检查是否存在dataset.yaml文件

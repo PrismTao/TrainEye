@@ -26,6 +26,7 @@ class UserUpdate(UserBase):
 class User(UserBase):
     id: int
     is_active: bool
+    is_password_changed: bool = False
     created_at: datetime
     updated_at: datetime
     last_login: Optional[datetime] = None
@@ -40,6 +41,7 @@ class UserLogin(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    must_change_password: bool = False
 
 class TokenData(BaseModel):
     username: Optional[str] = None

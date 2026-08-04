@@ -820,6 +820,18 @@ def start_training(db: Session, task_id: str) -> TrainingTask:
             detail=f"数据集yaml文件未找到: {dataset_yaml}",
         )
 
+    # 训练前自动修复数据集目录结构
+    # 如果 train/images/ 为空但根目录 images/ 有图片，自动迁移
+    from app.services.dataset_service import process_dataset_structure
+    dataset_dir = dataset_yaml.parent
+    structure_info = process_dataset_structure(Path(dataset_dir))
+    if structure_info["train_count"] == 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"数据集训练目录无图片: {dataset_dir}/train/images/。请确保数据集包含已标注的图片。",
+        )
+    print(f"数据集验证通过: train={structure_info['train_count']}, val={structure_info['val_count']}, test={structure_info['test_count']}")
+
     # 创建输出目录
     output_dir = os.path.join(settings.STATIC_DIR, "models", f"training_{task_id}")
     os.makedirs(output_dir, exist_ok=True)
@@ -1265,6 +1277,16 @@ def resume_training(db: Session, task_id: str) -> TrainingTask:
         raise HTTPException(
             status_code=404,
             detail=f"yaml文件未找到: {dataset_yaml}",
+        )
+
+    # 训练前自动修复数据集目录结构（与start_training一致）
+    from app.services.dataset_service import process_dataset_structure
+    dataset_dir = dataset_yaml.parent
+    structure_info = process_dataset_structure(Path(dataset_dir))
+    if structure_info["train_count"] == 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"数据集训练目录无图片: {dataset_dir}/train/images/。请确保数据集包含已标注的图片。",
         )
 
     # 准备训练参数

@@ -1451,6 +1451,7 @@ class TrainingManager {
         const modalContent = document.createElement('div');
         modalContent.className = 'modal-content';
         modalContent.style.backgroundColor = '#fefefe';
+        modalContent.style.color = '#1f2937';
         modalContent.style.margin = '15% auto';
         modalContent.style.padding = '20px';
         modalContent.style.border = '1px solid #888';
@@ -1555,6 +1556,7 @@ class TrainingManager {
         const modalContent = document.createElement('div');
         modalContent.className = 'modal-content';
         modalContent.style.backgroundColor = '#fefefe';
+        modalContent.style.color = '#1f2937';
         modalContent.style.margin = '5% auto';
         modalContent.style.padding = '20px';
         modalContent.style.border = '1px solid #888';
@@ -1583,6 +1585,7 @@ class TrainingManager {
         // 添加日志内容区域
         const logContent = document.createElement('pre');
         logContent.style.backgroundColor = '#f8f9fa';
+        logContent.style.color = '#1f2937';
         logContent.style.padding = '10px';
         logContent.style.borderRadius = '4px';
         logContent.style.maxHeight = '500px';
@@ -1831,6 +1834,7 @@ class TrainingManager {
         const modalContent = document.createElement('div');
         modalContent.className = 'modal-content';
         modalContent.style.backgroundColor = '#fefefe';
+        modalContent.style.color = '#1f2937';
         modalContent.style.margin = '5% auto';
         modalContent.style.padding = '20px';
         modalContent.style.border = '1px solid #888';
@@ -2066,7 +2070,7 @@ class TrainingManager {
         modal.className = 'modal';
         modal.style.display = 'block';
         modal.style.position = 'fixed';
-        modal.style.zIndex = '1000';
+        modal.style.zIndex = '9999';
         modal.style.left = '0';
         modal.style.top = '0';
         modal.style.width = '100%';
@@ -2085,6 +2089,7 @@ class TrainingManager {
         const modalContent = document.createElement('div');
         modalContent.className = 'modal-content';
         modalContent.style.backgroundColor = '#fefefe';
+        modalContent.style.color = '#1f2937';
         modalContent.style.margin = '15% auto';
         modalContent.style.padding = '20px';
         modalContent.style.border = '1px solid #888';

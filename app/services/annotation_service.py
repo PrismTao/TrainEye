@@ -793,12 +793,22 @@ class AnnotationService:
         }
         yolo_task = task_mapping.get(project_type_value, 'detect')
         
+        # 根据 split_data 决定 yaml 路径
+        if export_request.split_data:
+            yaml_train = "train/images"
+            yaml_val = "val/images"
+            yaml_test = "test/images"
+        else:
+            yaml_train = "images"
+            yaml_val = "images"
+            yaml_test = "images"
+
         # 使用相对路径避免中文路径问题，path为当前目录（YAML文件所在目录）
         yaml_content = f"""# YOLO dataset configuration
 path: .
-train: train/images
-val: val/images
-test: test/images
+train: {yaml_train}
+val: {yaml_val}
+test: {yaml_test}
 
 # 任务类型: detection, segment, classify, pose, obb
 task: {yolo_task}
@@ -1231,10 +1241,11 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引
         project_class_keypoints_value = project_class_keypoints if isinstance(project_class_keypoints, list) else None
         
         # 使用实际数据集目录路径，确保训练时能找到数据
+        # 此函数不分割数据，所有图片在 train/images 下，val/test 复用 train
         yaml_content = f"""path: {str(dataset_dir)}
 train: train/images
-val: val/images
-test: val/images
+val: train/images
+test: train/images
 
 # 任务类型: detection, segment, classify, pose, obb
 task: {project_type_value}
