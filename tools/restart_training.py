@@ -1,3 +1,5 @@
+# DEPRECATED: 使用 POST /api/training/{task_id}/resume 替代
+# 此脚本仅作为调试工具保留，生产环境请通过 API 端点恢复训练
 import os
 import sys
 import subprocess
@@ -14,7 +16,7 @@ print('时间:', time.strftime('%Y-%m-%d %H:%M:%S'))
 # 定义路径
 base_dir = os.getcwd()
 task_id = '6a1741ee-b8e0-402b-9342-0f84a10b6076'
-train_script = os.path.join(base_dir, 'logs', 'tensorboard', task_id, 'resume_train_script.py')
+train_script = os.path.join(base_dir, 'logs', 'tensorboard', task_id, 'train_script.py')
 log_file = os.path.join(base_dir, 'logs', 'tensorboard', task_id, 'training_log.txt')
 
 print(f'任务ID: {task_id}')
@@ -23,12 +25,7 @@ print(f'日志文件: {log_file}')
 
 # 检查训练脚本是否存在
 if not os.path.exists(train_script):
-    print(f'错误: 训练脚本不存在: {train_script}')
-    print('使用原始训练脚本替代...')
-    train_script = os.path.join(base_dir, 'logs', 'tensorboard', task_id, 'train_script.py')
-    
-if not os.path.exists(train_script):
-    print(f'错误: 找不到训练脚本!')
+    print(f'错误: 找不到训练脚本: {train_script}')
     exit(1)
 
 print(f'使用的脚本: {train_script}')

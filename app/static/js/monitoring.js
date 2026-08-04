@@ -142,7 +142,7 @@ class Monitoring {
             return;
         }
         
-        fetch('/api/monitoring/system-resources')
+        authenticatedFetch('/api/monitoring/system-resources')
             .then(response => {
                 // 检查请求是否被中断
                 if (!response.ok) {
@@ -566,7 +566,7 @@ class Monitoring {
         // 显示加载指示器
         this.showLoadingIndicator();
         
-        fetch(`/api/monitoring/system-resources/history?minutes=${minutes}&points=${points}`)
+        authenticatedFetch(`/api/monitoring/system-resources/history?minutes=${minutes}&points=${points}`)
             .then(response => {
                 // 检查请求是否被中断
                 if (!response.ok) {
@@ -753,7 +753,7 @@ class Monitoring {
     toggleMonitoringService() {
         console.log('切换监控服务状态');
         // 获取当前状态
-        fetch('/api/monitoring/system-resources/control/status')
+        authenticatedFetch('/api/monitoring/system-resources/control/status')
             .then(response => {
                 if (!response.ok) {
                     throw new Error('获取状态失败: ' + response.status);
@@ -766,7 +766,7 @@ class Monitoring {
                 console.log('将执行操作:', newAction);
                 
                 // 发送切换请求
-                return fetch('/api/monitoring/system-resources/control?action=' + newAction, {
+                return authenticatedFetch('/api/monitoring/system-resources/control?action=' + newAction, {
                     method: 'POST'
                 })
                 .then(response => {
@@ -818,7 +818,7 @@ class Monitoring {
             return;
         }
         
-        fetch('/api/monitoring/system-resources/control/status')
+        authenticatedFetch('/api/monitoring/system-resources/control/status')
             .then(response => {
                 if (!response.ok) {
                     throw new Error('获取状态失败: ' + response.status);

@@ -22,6 +22,7 @@ import re
 
 from app.core.config import settings
 from app.crud import training_task, dataset, model
+from app.db.session import SessionLocal
 from app.models.training_task import TrainingTask
 from app.schemas.training_task import TrainingTaskCreate, TrainingTaskUpdate
 from app.services.ascend_service import AscendDeviceManager
@@ -34,6 +35,45 @@ def is_valid_uuid(uuid_str):
     if not isinstance(uuid_str, str):
         return False
     return bool(UUID_PATTERN.match(uuid_str))
+
+
+def _monitor_training_process(db_factory, task_id: str, training_process: subprocess.Popen):
+    try:
+        training_process.wait()
+        db = db_factory()
+        try:
+            db_task_updated = training_task.get(db, id=task_id)
+            if db_task_updated:
+                if training_process.returncode == 0:
+                    training_task.update(db, db_obj=db_task_updated, obj_in={
+                        "status": "completed",
+                        "end_time": datetime.now()
+                    })
+                    print(f"\n=== 训练任务 {task_id} 已成功完成 ===")
+                else:
+                    training_task.update(db, db_obj=db_task_updated, obj_in={
+                        "status": "failed",
+                        "end_time": datetime.now()
+                    })
+                    print(f"\n=== 训练任务 {task_id} 失败 ===")
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"\n=== 监控训练进程时出错: {e} ===")
+        try:
+            db = db_factory()
+            try:
+                db_task_updated = training_task.get(db, id=task_id)
+                if db_task_updated:
+                    training_task.update(db, db_obj=db_task_updated, obj_in={
+                        "status": "failed",
+                        "end_time": datetime.now()
+                    })
+            finally:
+                db.close()
+        except Exception:
+            pass
+
 
 # 屏蔽 NVIDIA 特有 API
 # 昇腾环境禁用CUDA显存限制函数，改由环境变量或CANN层级控制显存
@@ -1034,42 +1074,11 @@ def start_training(db: Session, task_id: str) -> TrainingTask:
 
         print(f"\n=== 训练进程已启动，PID: {training_process.pid} ===")
 
-        # 启动一个线程来监控训练进程的状态
-        def monitor_training_process():
-            try:
-                # 等待训练进程结束
-                training_process.wait()
-                
-                # 训练完成后，更新任务状态
-                db_task_updated = training_task.get(db, id=task_id)
-                if db_task_updated:
-                    # 检查训练是否成功完成
-                    if training_process.returncode == 0:
-                        # 训练成功，更新状态为已完成
-                        training_task.update(db, db_obj=db_task_updated, obj_in={
-                            "status": "completed",
-                            "end_time": datetime.now()
-                        })
-                        print(f"\n=== 训练任务 {task_id} 已成功完成 ===")
-                    else:
-                        # 训练失败，更新状态为失败
-                        training_task.update(db, db_obj=db_task_updated, obj_in={
-                            "status": "failed",
-                            "end_time": datetime.now()
-                        })
-                        print(f"\n=== 训练任务 {task_id} 失败 ===")
-            except Exception as e:
-                print(f"\n=== 监控训练进程时出错: {e} ===")
-                # 更新任务状态为失败
-                db_task_updated = training_task.get(db, id=task_id)
-                if db_task_updated:
-                    training_task.update(db, db_obj=db_task_updated, obj_in={
-                        "status": "failed",
-                        "end_time": datetime.now()
-                    })
-
         # 启动监控线程
-        monitor_thread = threading.Thread(target=monitor_training_process)
+        monitor_thread = threading.Thread(
+            target=_monitor_training_process,
+            args=(SessionLocal, task_id, training_process)
+        )
         monitor_thread.daemon = True
         monitor_thread.start()
 
@@ -1382,8 +1391,8 @@ def resume_training(db: Session, task_id: str) -> TrainingTask:
 
     # 使用与start_training相同的日志文件路径
     log_file_path = os.path.join(tensorboard_dir, "training_log.txt")
-    # 使用gbk编码以追加模式打开日志文件，以确保中文显示正确
-    log_file = open(log_file_path, "a", encoding="gbk", errors="replace")
+    # 使用utf-8编码写入日志文件，以确保中文显示正确
+    log_file = open(log_file_path, "w", encoding="utf-8", errors="replace")
 
     print(f"\n=== 调用YOLO恢复训练... ===")
     
@@ -1467,6 +1476,14 @@ print(f"结果摘要: {{results}}")
         })
 
         print(f"\n=== 继续训练进程已启动，PID: {training_process.pid} ===")
+
+        # 启动监控线程（与start_training共用）
+        monitor_thread = threading.Thread(
+            target=_monitor_training_process,
+            args=(SessionLocal, task_id, training_process)
+        )
+        monitor_thread.daemon = True
+        monitor_thread.start()
 
         return db_task
     except Exception as e:

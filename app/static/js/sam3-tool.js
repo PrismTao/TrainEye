@@ -20,7 +20,7 @@ class SAM3Tool {
     // 加载已保存的配置
     async loadSavedConfig() {
         try {
-            const response = await fetch('/api/sam3/check_config');
+            const response = await authenticatedFetch('/api/sam3/check_config');
             const data = await response.json();
             
             if (data.configured && data.config) {
@@ -328,7 +328,7 @@ class SAM3Tool {
         if (!this.selectedModel) {
             // 尝试从配置中获取模型路径
             try {
-                const configResponse = await fetch('/api/sam3/check_config');
+                const configResponse = await authenticatedFetch('/api/sam3/check_config');
                 const configData = await configResponse.json();
                 
                 if (configData.configured && configData.config && configData.config.model_path) {
@@ -425,7 +425,7 @@ class SAM3Tool {
             });
 
             // 发送请求到SAM3 API
-            const response = await fetch('/api/sam3/segment', {
+            const response = await authenticatedFetch('/api/sam3/segment', {
                 method: 'POST',
                 body: formData
             });
@@ -577,7 +577,7 @@ class SAM3Tool {
             const formData = new FormData();
             formData.append('model_path', modelPath);
             
-            const response = await fetch('/api/sam3/validate', {
+            const response = await authenticatedFetch('/api/sam3/validate', {
                 method: 'POST',
                 body: formData
             });

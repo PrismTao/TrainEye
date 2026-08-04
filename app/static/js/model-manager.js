@@ -178,7 +178,7 @@ class ModelManager {
             // 显示加载中提示
             this.showLoadingOverlay('正在加载预置模型，请稍候...');
             
-            fetch(`${API_URL}/models/import-default`, {
+            authenticatedFetch(`${API_URL}/models/import-default`, {
                 method: 'POST'
             })
             .then(response => {

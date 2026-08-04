@@ -112,7 +112,7 @@ class AnnotationTool {
     async loadSAM3Tool() {
         try {
             // 检查SAM3 API是否可用
-            const response = await fetch('/api/sam3/available');
+            const response = await authenticatedFetch('/api/sam3/available');
             const data = await response.json();
             
             // 即使SAM3不可用也创建按钮，只是功能受限
@@ -351,7 +351,7 @@ class AnnotationTool {
     // 检查SAM3配置状态
     async checkSAM3Configuration() {
         try {
-            const response = await fetch('/api/sam3/check_config');
+            const response = await authenticatedFetch('/api/sam3/check_config');
             const data = await response.json();
             return data.configured === true;
         } catch (error) {
@@ -1267,7 +1267,7 @@ class AnnotationTool {
         
         try {
             // 加载项目信息
-            const response = await fetch(`/api/annotation/projects/${this.projectId}`);
+            const response = await authenticatedFetch(`/api/annotation/projects/${this.projectId}`);
             this.projectData = await response.json();
             
             this.updateProjectInfo();
@@ -1354,7 +1354,7 @@ class AnnotationTool {
         }
         
         try {
-            const response = await fetch(`/api/annotation/images/${this.currentImageData.id}`, {
+            const response = await authenticatedFetch(`/api/annotation/images/${this.currentImageData.id}`, {
                 method: 'DELETE',
                 headers: {
                     'Content-Type': 'application/json'
@@ -1405,7 +1405,7 @@ class AnnotationTool {
     
     async loadImages() {
         try {
-            const response = await fetch(`/api/annotation/projects/${this.projectId}/images?limit=10000`);
+            const response = await authenticatedFetch(`/api/annotation/projects/${this.projectId}/images?limit=10000`);
             this.imageList = await response.json();
             
             console.log('加载图片列表:', this.imageList);
@@ -1580,7 +1580,7 @@ class AnnotationTool {
             // 创建临时函数来标记上一张图片
             const markPreviousCompleted = async () => {
                 try {
-                    const response = await fetch(`/api/annotation/images/${previousImageData.id}`, {
+                    const response = await authenticatedFetch(`/api/annotation/images/${previousImageData.id}`, {
                         method: 'PUT',
                         headers: {
                             'Content-Type': 'application/json'
@@ -2122,7 +2122,7 @@ class AnnotationTool {
         console.log('转换后的YOLO格式标注:', yoloAnnotations);
         
         try {
-            const response = await fetch(`/api/annotation/images/${this.currentImageData.id}`, {
+            const response = await authenticatedFetch(`/api/annotation/images/${this.currentImageData.id}`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json'
@@ -3023,7 +3023,7 @@ class AnnotationTool {
         if (!this.currentImageData) return;
         
         try {
-            const response = await fetch(`/api/annotation/images/${this.currentImageData.id}`, {
+            const response = await authenticatedFetch(`/api/annotation/images/${this.currentImageData.id}`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json'
@@ -3062,7 +3062,7 @@ class AnnotationTool {
         if (!confirm(message)) return;
         
         try {
-            const response = await fetch(`/api/annotation/projects/${this.projectId}/mark-all-completed`, {
+            const response = await authenticatedFetch(`/api/annotation/projects/${this.projectId}/mark-all-completed`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
@@ -3089,7 +3089,7 @@ class AnnotationTool {
     
     async loadProjectStats() {
         try {
-            const response = await fetch(`/api/annotation/projects/${this.projectId}/stats`);
+            const response = await authenticatedFetch(`/api/annotation/projects/${this.projectId}/stats`);
             const stats = await response.json();
             
             document.getElementById('progress-text').textContent = `${stats.completed_images}/${stats.total_images}`;
@@ -3409,7 +3409,7 @@ class AnnotationTool {
     // 加载可用模型列表
     async loadAvailableModels() {
         try {
-            const response = await fetch('/api/models/');
+            const response = await authenticatedFetch('/api/models/');
             this.availableModels = await response.json();
         } catch (error) {
             console.error('加载模型列表失败:', error);
@@ -3666,7 +3666,7 @@ class AnnotationTool {
     // 显示模型类别
     async showModelClasses(modelId) {
         try {
-            const response = await fetch(`/api/models/${modelId}/classes`);
+            const response = await authenticatedFetch(`/api/models/${modelId}/classes`);
             const data = await response.json();
             
             if (data.classes) {
@@ -3826,7 +3826,7 @@ class AnnotationTool {
     // 更新项目类别
     async updateProjectClasses(newClasses) {
         try {
-            const response = await fetch(`/api/annotation/projects/${this.projectId}`, {
+            const response = await authenticatedFetch(`/api/annotation/projects/${this.projectId}`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json'
@@ -3854,7 +3854,7 @@ class AnnotationTool {
     // 使用AI模型标注单张图片
     async annotateImageWithAI(imageId, modelId, confidence, iou, overwrite) {
         try {
-            const response = await fetch(`/api/annotation/images/${imageId}/auto-annotate`, {
+            const response = await authenticatedFetch(`/api/annotation/images/${imageId}/auto-annotate`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'

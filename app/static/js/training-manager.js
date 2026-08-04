@@ -621,7 +621,7 @@ class TrainingManager {
                     validateMemoryBtn.disabled = true;
                     validateMemoryBtn.textContent = '验证中...';
 
-                    const response = await fetch(`${API_URL}/training/validate-gpu-memory`, {
+                    const response = await authenticatedFetch(`${API_URL}/training/validate-gpu-memory`, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json'
@@ -1653,7 +1653,7 @@ class TrainingManager {
         stopBtn.style.display = 'none'; // 默认隐藏，根据状态显示
         stopBtn.onclick = () => {
             if (confirm('确定要停止训练吗？这将终止当前的训练过程。')) {
-                fetch(`${API_URL}/training/${taskId}/stop`, {
+                authenticatedFetch(`${API_URL}/training/${taskId}/stop`, {
                     method: 'POST'
                 })
                 .then(response => {
@@ -2008,7 +2008,7 @@ class TrainingManager {
                 if (task.status === 'training' || task.status === 'running' ||
                     task.status === 'pending' || task.status === 'downloading_model') {
                     const statusRefresh = window.memoryManager.setInterval(() => {
-                        fetch(`${API_URL}/training/${taskId}`)
+                        authenticatedFetch(`${API_URL}/training/${taskId}`)
                             .then(response => response.json())
                             .then(updatedTask => {
                                 // 更新状态

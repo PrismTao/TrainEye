@@ -114,7 +114,7 @@ class DirectoryBrowser {
 
     async loadDirectory(path = '') {
         try {
-            const response = await fetch(`/api/annotation/browse-directories?path=${encodeURIComponent(path)}`);
+            const response = await authenticatedFetch(`/api/annotation/browse-directories?path=${encodeURIComponent(path)}`);
             const data = await response.json();
 
             this.currentPath = data.current_path;
@@ -261,7 +261,7 @@ class DirectoryBrowser {
         }
 
         try {
-            const response = await fetch(`/api/annotation/scan-directory-images?directory_path=${encodeURIComponent(pathToScan)}`);
+            const response = await authenticatedFetch(`/api/annotation/scan-directory-images?directory_path=${encodeURIComponent(pathToScan)}`);
             const data = await response.json();
 
             const resultDiv = document.getElementById('image-scan-result');

@@ -23,7 +23,7 @@ class StreamManager {
             formData.append('source', source);
             formData.append('stream_type', type);
 
-            const response = await fetch(`${this.apiUrl}/create`, {
+            const response = await authenticatedFetch(`${this.apiUrl}/create`, {
                 method: 'POST',
                 body: formData
             });
@@ -47,7 +47,7 @@ class StreamManager {
      */
     async startStream(streamId) {
         try {
-            const response = await fetch(`${this.apiUrl}/start/${streamId}`, {
+            const response = await authenticatedFetch(`${this.apiUrl}/start/${streamId}`, {
                 method: 'POST'
             });
 
@@ -71,7 +71,7 @@ class StreamManager {
      */
     async stopStream(streamId) {
         try {
-            const response = await fetch(`${this.apiUrl}/stop/${streamId}`, {
+            const response = await authenticatedFetch(`${this.apiUrl}/stop/${streamId}`, {
                 method: 'POST'
             });
 
@@ -94,7 +94,7 @@ class StreamManager {
      */
     async getStreamsList() {
         try {
-            const response = await fetch(`${this.apiUrl}/list`);
+            const response = await authenticatedFetch(`${this.apiUrl}/list`);
             const data = await response.json();
             
             if (data.success) {
@@ -120,7 +120,7 @@ class StreamManager {
      */
     async getStreamInfo(streamId) {
         try {
-            const response = await fetch(`${this.apiUrl}/info/${streamId}`);
+            const response = await authenticatedFetch(`${this.apiUrl}/info/${streamId}`);
             const data = await response.json();
             
             if (data.success) {
@@ -146,7 +146,7 @@ class StreamManager {
             formData.append('source', source);
             formData.append('stream_type', type);
 
-            const response = await fetch(`${this.apiUrl}/test-connection`, {
+            const response = await authenticatedFetch(`${this.apiUrl}/test-connection`, {
                 method: 'POST',
                 body: formData
             });
@@ -183,7 +183,7 @@ class StreamManager {
      */
     async getSupportedFormats() {
         try {
-            const response = await fetch(`${this.apiUrl}/supported-formats`);
+            const response = await authenticatedFetch(`${this.apiUrl}/supported-formats`);
             const data = await response.json();
             
             if (data.success) {
@@ -317,7 +317,7 @@ class StreamDetector {
             try {
                 // 获取当前帧
                 const frameUrl = this.streamManager.getFrameUrl(this.currentStreamId);
-                const response = await fetch(frameUrl);
+                const response = await authenticatedFetch(frameUrl);
                 
                 // 再次检查是否应该继续检测
                 if (!this.isDetecting || !this.currentStreamId) {
@@ -340,7 +340,7 @@ class StreamDetector {
                     formData.append('conf_thres', options.confThreshold || 0.25);
                     formData.append('iou_thres', options.iouThreshold || 0.45);
 
-                    const detectionResponse = await fetch('/api/detection/', {
+                    const detectionResponse = await authenticatedFetch('/api/detection/', {
                         method: 'POST',
                         body: formData
                     });
@@ -360,7 +360,7 @@ class StreamDetector {
                         
                         if (detectionData && detectionData.id) {
                             // 获取检测结果
-                            const resultResponse = await fetch(`/api/detection/${detectionData.id}/result`);
+                            const resultResponse = await authenticatedFetch(`/api/detection/${detectionData.id}/result`);
                             const resultData = await resultResponse.json();
 
                             // 再次检查是否应该继续检测

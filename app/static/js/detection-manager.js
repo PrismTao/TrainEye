@@ -102,7 +102,7 @@ class DetectionManager {
     loadModelOptions() {
         const taskType = document.getElementById('model-task-type')?.value || 'detect';
         
-        fetch(`${API_URL}/models/`)
+        authenticatedFetch(`${API_URL}/models/`)
             .then(response => response.json())
             .then(models => {
                 const select = document.getElementById('model-select');
@@ -135,7 +135,7 @@ class DetectionManager {
     loadCompareModelOptions() {
         const taskType = document.getElementById('compare-model-task-type')?.value || 'detect';
         
-        fetch(`${API_URL}/models/`)
+        authenticatedFetch(`${API_URL}/models/`)
             .then(response => response.json())
             .then(models => {
                 // 更新模型A选择器

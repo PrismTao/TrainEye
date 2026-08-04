@@ -99,7 +99,7 @@ class VideoProcessor {
     
     // 加载实时检测模型选项
     loadRealTimeDetectionModelOptions() {
-        fetch(`${API_URL}/models/`)
+        authenticatedFetch(`${API_URL}/models/`)
             .then(response => response.json())
             .then(models => {
                 console.log('Loaded models for video detection:', models.length);
@@ -284,7 +284,7 @@ class VideoProcessor {
                         if (deleteCacheBtn) {
                             deleteCacheBtn.onclick = () => {
                                 if (confirm('确定要删除服务器上的帧缓存吗？')) {
-                                    fetch(`${API_URL}/video/frames/${data.extraction_id}`, {
+                                    authenticatedFetch(`${API_URL}/video/frames/${data.extraction_id}`, {
                                         method: 'DELETE'
                                     })
                                     .then(response => {
@@ -313,7 +313,7 @@ class VideoProcessor {
                         // 开始轮询任务状态
                         const extractionId = data.extraction_id;
                         const statusInterval = setInterval(() => {
-                            fetch(`${API_URL}/video/extraction-status/${extractionId}`)
+                            authenticatedFetch(`${API_URL}/video/extraction-status/${extractionId}`)
                             .then(response => response.json())
                             .then(statusData => {
                                 // 检查是否完成 - 无论info是否存在都要处理completed状态
@@ -1597,7 +1597,7 @@ class VideoProcessor {
             this.lastFrameTime = timestamp;
 
             // 从流媒体获取当前帧
-            fetch(`${API_URL}/streaming/frame/${streamId}`)
+            authenticatedFetch(`${API_URL}/streaming/frame/${streamId}`)
                 .then(response => {
                     if (!response.ok) {
                         throw new Error('无法获取流媒体帧');
@@ -1648,7 +1648,7 @@ class VideoProcessor {
                     formData.append('iou_thres', iouThreshold);
 
                     // 发送检测请求
-                    return fetch(`${API_URL}/detection/`, {
+                    return authenticatedFetch(`${API_URL}/detection/`, {
                         method: 'POST',
                         body: formData
                     });
@@ -1677,7 +1677,7 @@ class VideoProcessor {
                     
                     if (data && data.id) {
                         // 获取检测结果
-                        return fetch(`${API_URL}/detection/${data.id}/result`);
+                        return authenticatedFetch(`${API_URL}/detection/${data.id}/result`);
                     }
                 })
                 .then(response => {

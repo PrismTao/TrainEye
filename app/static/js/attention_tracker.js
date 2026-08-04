@@ -83,7 +83,7 @@ function initTrackingPage() {
  * 加载模型列表
  */
 function loadModelsForTracking() {
-    fetch(`${API_URL}/models/`)
+    authenticatedFetch(`${API_URL}/models/`)
         .then(response => response.json())
         .then(models => {
             // 填充摄像头追踪模型选择器
@@ -112,7 +112,7 @@ function loadModelsForTracking() {
  * 加载流媒体选项（用于目标追踪页面）
  */
 function loadStreamOptionsForTracking() {
-    fetch(`${API_URL}/streaming/list`)
+    authenticatedFetch(`${API_URL}/streaming/list`)
         .then(response => response.json())
         .then(data => {
             if (data.success && data.streams) {
@@ -660,7 +660,7 @@ function updateDetectedObjectsList(detections) {
                 const cancelTrackingFormData = new FormData();
                 cancelTrackingFormData.append('cancel_tracking', 'true');
 
-                fetch(`${TRACKING_API_URL}/track-frame`, {
+                authenticatedFetch(`${TRACKING_API_URL}/track-frame`, {
                     method: 'POST',
                     body: cancelTrackingFormData
                 })
@@ -961,7 +961,7 @@ function processFrame() {
             formData.append('iou_thres', 0.45);
 
             // 发送同步检测请求
-            fetch(`${API_BASE_URL}/sync-detection/sync-detect`, {
+            authenticatedFetch(`${API_BASE_URL}/sync-detection/sync-detect`, {
                 method: 'POST',
                 body: formData
             })
@@ -1072,7 +1072,7 @@ function processFrame() {
                 console.log('发送追踪请求，检测结果数量:', window.formattedDetections.length);
 
                 // 发送追踪请求
-                fetch(`${TRACKING_API_URL}/track-frame`, {
+                authenticatedFetch(`${TRACKING_API_URL}/track-frame`, {
                     method: 'POST',
                     body: trackingFormData
                 })

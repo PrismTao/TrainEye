@@ -231,7 +231,7 @@ class OnlineAnnotation {
     // 加载已保存的SAM3配置
     async loadSavedSAM3Config() {
         try {
-            const response = await fetch('/api/sam3/check_config');
+            const response = await authenticatedFetch('/api/sam3/check_config');
             const data = await response.json();
             
             if (data.configured && data.config) {
@@ -1156,7 +1156,7 @@ class OnlineAnnotation {
 
     // 加载数据集选项用于标注项目
     loadDatasetOptionsForAnnotation() {
-        fetch(`${API_URL}/datasets/`)
+        authenticatedFetch(`${API_URL}/datasets/`)
             .then(response => response.json())
             .then(datasets => {
                 const select = document.getElementById('annotation-dataset-id');

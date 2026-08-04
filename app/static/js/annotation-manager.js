@@ -131,7 +131,7 @@ class AnnotationManager {
     
     async loadProjects() {
         try {
-            const response = await fetch('/api/annotation/projects/');
+            const response = await authenticatedFetch('/api/annotation/projects/');
             const projects = await response.json();
             
             const select = document.getElementById('projectSelect');
@@ -152,11 +152,11 @@ class AnnotationManager {
     async loadProject(projectId) {
         try {
             // 加载项目信息
-            const projectResponse = await fetch(`/api/annotation/projects/${projectId}`);
+            const projectResponse = await authenticatedFetch(`/api/annotation/projects/${projectId}`);
             this.currentProject = await projectResponse.json();
             
             // 加载项目图片
-            const imagesResponse = await fetch(`/api/annotation/projects/${projectId}/images`);
+            const imagesResponse = await authenticatedFetch(`/api/annotation/projects/${projectId}/images`);
             this.images = await imagesResponse.json();
             
             // 设置类别
@@ -295,7 +295,7 @@ class AnnotationManager {
                 height: ann.height
             }));
             
-            const response = await fetch(`/api/annotation/images/${this.currentImage.id}/annotations`, {
+            const response = await authenticatedFetch(`/api/annotation/images/${this.currentImage.id}/annotations`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json'
@@ -324,7 +324,7 @@ class AnnotationManager {
         if (!this.currentProject) return;
         
         try {
-            const response = await fetch(`/api/annotation/projects/${this.currentProject.id}/stats`);
+            const response = await authenticatedFetch(`/api/annotation/projects/${this.currentProject.id}/stats`);
             const stats = await response.json();
             
             const progressBar = document.getElementById('progressBar');
@@ -479,7 +479,7 @@ class AnnotationManager {
                 test_ratio: parseFloat(formData.get('test_ratio')) || 0.15
             };
             
-            const response = await fetch(`/api/annotation/projects/${this.currentProject.id}/export`, {
+            const response = await authenticatedFetch(`/api/annotation/projects/${this.currentProject.id}/export`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'

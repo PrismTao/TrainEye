@@ -1413,7 +1413,7 @@ class DatasetManager {
             initFormData.append('name', nameInput.value);
             initFormData.append('file', fileInput.files[0]);
 
-            const initResponse = await fetch(`${API_URL}/datasets/upload-init`, {
+            const initResponse = await authenticatedFetch(`${API_URL}/datasets/upload-init`, {
                 method: 'POST',
                 body: initFormData
             });
