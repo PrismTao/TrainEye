@@ -172,7 +172,7 @@ class OpenCVTools {
 
                 const imageFile = document.getElementById('image-upload').files[0];
                 if (!imageFile) {
-                    alert('请选择图像文件');
+                    showAlert('请选择图像文件', 'warning');
                     return;
                 }
 
@@ -218,7 +218,7 @@ class OpenCVTools {
                 }
 
                 if (operations.length === 0) {
-                    alert('请至少选择一个预处理操作');
+                    showAlert('请至少选择一个预处理操作', 'warning');
                     return;
                 }
 
@@ -271,7 +271,7 @@ class OpenCVTools {
                     document.getElementById('preprocess-result').style.display = 'block';
                 })
                 .catch(error => {
-                    alert('错误: ' + error.message);
+                    showAlert('错误: ' + error.message, 'danger');
                 });
             });
         }
@@ -286,7 +286,7 @@ class OpenCVTools {
 
                 const datasetPath = document.getElementById('dataset-path').value;
                 if (!datasetPath) {
-                    alert('请选择数据集');
+                    showAlert('请选择数据集', 'warning');
                     return;
                 }
 
@@ -401,7 +401,7 @@ class OpenCVTools {
                 .catch(error => {
                     // 加载提示已禁用
                     // document.getElementById('opencv-loading-overlay').style.display = 'none';
-                    alert('错误: ' + error.message);
+                    showAlert('错误: ' + error.message, 'danger');
                 });
             });
         }
@@ -449,7 +449,7 @@ class OpenCVTools {
                 const image2 = document.getElementById('cutmix-image2').files[0];
 
                 if (!image1 || !image2) {
-                    alert('请选择两张图像');
+                    showAlert('请选择两张图像', 'warning');
                     return;
                 }
 
@@ -484,7 +484,7 @@ class OpenCVTools {
                     document.getElementById('download-cutmix').href = data.output_path;
                 })
                 .catch(error => {
-                    alert('错误: ' + error.message);
+                    showAlert('错误: ' + error.message, 'danger');
                 });
             });
         }
@@ -503,7 +503,7 @@ class OpenCVTools {
                 const image2 = document.getElementById('mixup-image2').files[0];
 
                 if (!image1 || !image2) {
-                    alert('请选择两张图像');
+                    showAlert('请选择两张图像', 'warning');
                     return;
                 }
 
@@ -538,7 +538,7 @@ class OpenCVTools {
                     document.getElementById('download-mixup').href = data.output_path;
                 })
                 .catch(error => {
-                    alert('错误: ' + error.message);
+                    showAlert('错误: ' + error.message, 'danger');
                 });
             });
         }
@@ -559,7 +559,7 @@ class OpenCVTools {
                 const image4 = document.getElementById('mosaic-image4').files[0];
 
                 if (!image1 || !image2 || !image3 || !image4) {
-                    alert('请选择四张图像');
+                    showAlert('请选择四张图像', 'warning');
                     return;
                 }
 
@@ -581,7 +581,7 @@ class OpenCVTools {
                     document.getElementById('download-mosaic').href = data.output_path;
                 })
                 .catch(error => {
-                    alert('错误: ' + error.message);
+                    showAlert('错误: ' + error.message, 'danger');
                 });
             });
         }
@@ -599,7 +599,7 @@ class OpenCVTools {
                 const image = document.getElementById('weather-image').files[0];
 
                 if (!image) {
-                    alert('请选择图像');
+                    showAlert('请选择图像', 'warning');
                     return;
                 }
 
@@ -628,7 +628,7 @@ class OpenCVTools {
                     document.getElementById('download-weather').href = data.output_path;
                 })
                 .catch(error => {
-                    alert('错误: ' + error.message);
+                    showAlert('错误: ' + error.message, 'danger');
                 });
             });
         }

@@ -451,21 +451,21 @@ async function createStream() {
     const type = document.getElementById('stream-type').value;
 
     if (!source) {
-        alert('请输入流媒体地址');
+        showAlert('请输入流媒体地址', 'warning');
         return;
     }
 
     try {
         const streamId = await window.streamManager.createStream(source, type);
         await window.streamManager.startStream(streamId);
-        alert('流媒体创建并启动成功！');
+        showAlert('流媒体创建并启动成功！', 'success');
         
         // 刷新列表
         if (typeof loadStreamsList === 'function') {
             loadStreamsList();
         }
     } catch (error) {
-        alert('创建流媒体失败: ' + error.message);
+        showAlert('创建流媒体失败: ' + error.message, 'danger');
     }
 }
 
@@ -475,19 +475,19 @@ async function testStreamConnection() {
     const type = document.getElementById('stream-type').value;
 
     if (!source) {
-        alert('请输入流媒体地址');
+        showAlert('请输入流媒体地址', 'warning');
         return;
     }
 
     try {
         const result = await window.streamManager.testConnection(source, type);
         if (result.success) {
-            alert('连接测试成功！');
+            showAlert('连接测试成功！', 'success');
         } else {
-            alert('连接测试失败: ' + result.message);
+            showAlert('连接测试失败: ' + result.message, 'danger');
         }
     } catch (error) {
-        alert('连接测试失败: ' + error.message);
+        showAlert('连接测试失败: ' + error.message, 'danger');
     }
 }
 
@@ -495,7 +495,7 @@ async function testStreamConnection() {
 function applyStream() {
     const streamId = document.getElementById('stream-select').value;
     if (!streamId) {
-        alert('请选择一个流媒体');
+        showAlert('请选择一个流媒体', 'warning');
         return;
     }
 

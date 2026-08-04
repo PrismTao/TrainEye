@@ -11,7 +11,7 @@ window.goToUserManagement = function() {
     if (currentUser && currentUser.role && currentUser.role.toLowerCase() === 'admin') {
         loadPage('user-management');
     } else {
-        alert('您需要管理员权限才能访问用户管理功能');
+        showAlert('您需要管理员权限才能访问用户管理功能', 'warning');
     }
 };
 
@@ -155,17 +155,17 @@ function changePassword() {
     
     // 表单验证
     if (!currentPassword || !newPassword || !confirmPassword) {
-        alert('请填写所有字段');
+        showAlert('请填写所有字段', 'warning');
         return;
     }
     
     if (newPassword.length < 6) {
-        alert('新密码长度至少为6个字符');
+        showAlert('新密码长度至少为6个字符', 'warning');
         return;
     }
     
     if (newPassword !== confirmPassword) {
-        alert('两次输入的新密码不一致');
+        showAlert('两次输入的新密码不一致', 'warning');
         return;
     }
     
@@ -192,14 +192,110 @@ function changePassword() {
         throw new Error('密码修改失败');
     })
     .then(() => {
-        alert('密码修改成功，请重新登录');
+        showAlert('密码修改成功，请重新登录', 'success');
         modal.hide();
         // 修改成功后强制退出登录
         logout();
     })
     .catch(error => {
-        alert('错误: ' + error.message);
+        showAlert('错误: ' + error.message, 'danger');
         console.error('修改密码失败:', error);
+    });
+}
+
+// 全局提示函数 - 基于 Tabler UI Alert 组件
+// type: success | info | warning | danger
+// duration: 自动关闭时间(毫秒)，0表示不自动关闭
+function showAlert(message, type, duration) {
+    if (type === undefined) type = 'info';
+    if (duration === undefined) duration = 4000;
+
+    var container = document.getElementById('tabler-alert-container');
+    if (!container) {
+        container = document.createElement('div');
+        container.id = 'tabler-alert-container';
+        container.style.cssText = 'position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 1080; max-width: 520px; min-width: 300px;';
+        document.body.appendChild(container);
+    }
+
+    var icons = {
+        success: 'bi-check-circle-fill',
+        info: 'bi-info-circle-fill',
+        warning: 'bi-exclamation-triangle-fill',
+        danger: 'bi-x-circle-fill'
+    };
+
+    var alertEl = document.createElement('div');
+    alertEl.className = 'alert alert-' + type + ' alert-dismissible fade show';
+    alertEl.setAttribute('role', 'alert');
+    alertEl.style.cssText = 'margin-bottom: 10px; box-shadow: 0 4px 12px rgba(0,0,0,0.15);';
+    alertEl.innerHTML =
+        '<div class="d-flex">' +
+        '<div><i class="bi ' + (icons[type] || icons.info) + ' me-2"></i></div>' +
+        '<div>' + message + '</div>' +
+        '</div>' +
+        '<a class="btn-close" data-bs-dismiss="alert" aria-label="close"></a>';
+
+    container.appendChild(alertEl);
+
+    if (duration > 0) {
+        setTimeout(function() {
+            if (alertEl.parentNode) {
+                alertEl.classList.remove('show');
+                setTimeout(function() {
+                    if (alertEl.parentNode) {
+                        alertEl.parentNode.removeChild(alertEl);
+                    }
+                }, 150);
+            }
+        }, duration);
+    }
+
+    return alertEl;
+}
+
+// 全局确认对话框 - 基于 Bootstrap 5.3 Modal 组件
+// 返回 Promise<boolean>，true=确认，false=取消
+function showConfirm(message, title) {
+    return new Promise(function(resolve) {
+        var modalHtml =
+            '<div class="modal fade" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">' +
+            '  <div class="modal-dialog modal-dialog-centered">' +
+            '    <div class="modal-content">' +
+            '      <div class="modal-header">' +
+            '        <h5 class="modal-title"><i class="bi bi-question-circle me-2"></i>' + (title || '确认操作') + '</h5>' +
+            '        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>' +
+            '      </div>' +
+            '      <div class="modal-body" style="white-space: pre-wrap;">' + message + '</div>' +
+            '      <div class="modal-footer">' +
+            '        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>' +
+            '        <button type="button" class="btn btn-primary" data-confirm-ok>确定</button>' +
+            '      </div>' +
+            '    </div>' +
+            '  </div>' +
+            '</div>';
+
+        var modalEl = document.createElement('div');
+        modalEl.innerHTML = modalHtml;
+        var modalNode = modalEl.querySelector('.modal');
+        document.body.appendChild(modalNode);
+
+        var modal = new bootstrap.Modal(modalNode);
+        var resolved = false;
+
+        modalNode.querySelector('[data-confirm-ok]').addEventListener('click', function() {
+            resolved = true;
+            modal.hide();
+        });
+
+        modalNode.addEventListener('hidden.bs.modal', function() {
+            if (modalNode.parentNode) {
+                modalNode.parentNode.removeChild(modalNode);
+            }
+            resolve(resolved);
+        });
+
+        modal.show();
     });
 }
 
@@ -272,7 +368,7 @@ window.startStream = function(streamId) {
     .then(response => response.json())
     .then(data => {
         if (data.success) {
-            alert('流媒体启动成功！');
+            showAlert('流媒体启动成功！', 'success');
             // 重新加载列表
             if (typeof window.loadStreamsManagementList === 'function') {
                 window.loadStreamsManagementList();
@@ -281,11 +377,11 @@ window.startStream = function(streamId) {
                 window.loadStreamsList();
             }
         } else {
-            alert('启动失败: ' + (data.message || '未知错误'));
+            showAlert('启动失败: ' + (data.message || '未知错误'), 'danger');
         }
     })
     .catch(error => {
-        alert('启动失败: ' + error.message);
+        showAlert('启动失败: ' + error.message, 'danger');
     });
 };
 
@@ -296,7 +392,7 @@ window.stopStream = function(streamId) {
     .then(response => response.json())
     .then(data => {
         if (data.success) {
-            alert('流媒体停止成功！');
+            showAlert('流媒体停止成功！', 'success');
             // 重新加载列表
             if (typeof window.loadStreamsManagementList === 'function') {
                 window.loadStreamsManagementList();
@@ -305,23 +401,23 @@ window.stopStream = function(streamId) {
                 window.loadStreamsList();
             }
         } else {
-            alert('停止失败: ' + (data.message || '未知错误'));
+            showAlert('停止失败: ' + (data.message || '未知错误'), 'danger');
         }
     })
     .catch(error => {
-        alert('停止失败: ' + error.message);
+        showAlert('停止失败: ' + error.message, 'danger');
     });
 };
 
-window.deleteStream = function(streamId) {
-    if (confirm('确定要删除这个流媒体吗？')) {
+window.deleteStream = async function(streamId) {
+    if (await showConfirm('确定要删除这个流媒体吗？')) {
         // 先停止流媒体
         authenticatedFetch(`${API_URL}/streaming/stop/${streamId}`, {
             method: 'POST'
         })
         .then(() => {
             // 再删除流媒体（如果有删除API的话）
-            alert('流媒体已停止！');
+            showAlert('流媒体已停止！', 'success');
             // 重新加载列表
             if (typeof window.loadStreamsManagementList === 'function') {
                 window.loadStreamsManagementList();
@@ -331,7 +427,7 @@ window.deleteStream = function(streamId) {
             }
         })
         .catch(error => {
-            alert('删除失败: ' + error.message);
+            showAlert('删除失败: ' + error.message, 'danger');
         });
     }
 };

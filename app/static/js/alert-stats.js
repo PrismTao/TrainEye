@@ -446,7 +446,7 @@ function updateStatCards() {
  */
 function exportAlertData() {
     if (alertRecords.length === 0) {
-        alert('没有报警数据可导出');
+        showAlert('没有报警数据可导出', 'info');
         return;
     }
     

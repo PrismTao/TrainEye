@@ -101,7 +101,7 @@
                 });
             } else {
                 debug('用户未登录，请先登录');
-                alert('请先登录系统');
+                showAlert('请先登录系统', 'warning');
                 window.location.href = '/login';
             }
 
@@ -142,11 +142,11 @@
                         })
                         .then(users => {
                             debug('成功获取用户列表，共' + users.length + '个用户');
-                            alert('成功获取用户列表，共' + users.length + '个用户\n\n这表明后端API工作正常，但前端显示有问题');
+                            showAlert('成功获取用户列表，共' + users.length + '个用户\n\n这表明后端API工作正常，但前端显示有问题', 'success');
                         })
                         .catch(error => {
                             debug('获取用户列表失败:', error);
-                            alert('获取用户列表失败: ' + error.message);
+                            showAlert('获取用户列表失败: ' + error.message, 'danger');
                         });
                 }
             });

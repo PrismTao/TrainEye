@@ -206,7 +206,7 @@ class TrainingManager {
                             exportModelsManager.exportModels(taskId);
                         } else {
                             console.error('ExportModelsManager is not available');
-                            alert('导出模型功能不可用');
+                            showAlert('导出模型功能不可用', 'danger');
                         }
                     });
                 });
@@ -221,7 +221,7 @@ class TrainingManager {
             })
             .catch(error => {
                 console.error('Error loading training tasks:', error);
-                alert('加载训练任务失败');
+                showAlert('加载训练任务失败', 'danger');
             });
     }
 
@@ -412,13 +412,13 @@ class TrainingManager {
                         // 显示GPU信息
                         gpuInfoDiv.style.display = 'block';
                     } else {
-                        alert('没有可用的GPU，请使用CPU模式训练');
+                        showAlert('没有可用的GPU，请使用CPU模式训练', 'warning');
                         deviceTypeSelect.value = 'cpu';
                         deviceTypeSelect.dispatchEvent(new Event('change'));
                     }
                 } catch (error) {
                     console.error('获取GPU信息失败:', error);
-                    alert('获取GPU信息失败，请检查网络连接');
+                    showAlert('获取GPU信息失败，请检查网络连接', 'danger');
 
                     // 恢复按钮状态
                     getGpuInfoBtn.disabled = false;
@@ -481,13 +481,13 @@ class TrainingManager {
                         // 显示昇腾信息
                         ascendInfoDiv.style.display = 'block';
                     } else {
-                        alert('没有可用的昇腾NPU，请使用其他模式训练');
+                        showAlert('没有可用的昇腾NPU，请使用其他模式训练', 'warning');
                         deviceTypeSelect.value = 'cpu';
                         deviceTypeSelect.dispatchEvent(new Event('change'));
                     }
                 } catch (error) {
                     console.error('获取昇腾NPU信息失败:', error);
-                    alert('获取昇腾NPU信息失败，请检查网络连接');
+                    showAlert('获取昇腾NPU信息失败，请检查网络连接', 'danger');
 
                     // 恢复按钮状态
                     getAscendInfoBtn.disabled = false;
@@ -953,13 +953,13 @@ class TrainingManager {
 
         // 检查必填字段
         if (!nameInput.value || !epochsInput.value || !batchSizeInput.value || !imgSizeInput.value || !lrInput.value) {
-            alert('请填写必填字段');
+            showAlert('请填写必填字段', 'warning');
             return;
         }
 
         // 检查数据集选择
         if (!datasetSelect.value) {
-            alert('请选择数据集');
+            showAlert('请选择数据集', 'warning');
             return;
         }
         const datasetId = datasetSelect.value;
@@ -1105,7 +1105,7 @@ class TrainingManager {
             }
             
             console.error('Error creating training task:', error);
-            alert('创建训练任务失败: ' + error.message);
+            showAlert('创建训练任务失败: ' + error.message, 'danger');
         });
     }
 
@@ -1117,7 +1117,7 @@ class TrainingManager {
             .then(task => {
                 // 如果任务已经在运行中，显示提示并返回
                 if (task.status === 'running' || task.status === 'training' || task.status === 'downloading_model') {
-                    alert('该训练任务已经在运行中，请等待完成。');
+                    showAlert('该训练任务已经在运行中，请等待完成。', 'warning');
                     return;
                 }
 
@@ -1178,18 +1178,18 @@ class TrainingManager {
                         document.body.removeChild(loadingToast);
                     }
                     console.error('Error starting training:', error);
-                    alert('开始训练失败');
+                    showAlert('开始训练失败', 'danger');
                 });
             })
             .catch(error => {
                 console.error('Error checking task status:', error);
-                alert('检查任务状态失败');
+                showAlert('检查任务状态失败', 'danger');
             });
     }
 
     // 停止训练
-    stopTraining(taskId) {
-        if (!confirm('确定要停止这个训练任务吗？这将终止当前的训练过程。')) {
+    async stopTraining(taskId) {
+        if (!await showConfirm('确定要停止这个训练任务吗？这将终止当前的训练过程。')) {
             return;
         }
 
@@ -1198,7 +1198,7 @@ class TrainingManager {
         })
             .then(response => {
                 if (response.ok) {
-                    alert('训练已停止');
+                    showAlert('训练已停止', 'success');
                     this.loadTrainingTasks();
                 } else {
                     throw new Error('停止训练失败');
@@ -1206,7 +1206,7 @@ class TrainingManager {
             })
             .catch(error => {
                 console.error('Error stopping training:', error);
-                alert('停止训练失败');
+                showAlert('停止训练失败', 'danger');
             });
     }
 
@@ -1218,7 +1218,7 @@ class TrainingManager {
             .then(task => {
                 // 如果任务已经在运行中，显示提示并返回
                 if (task.status === 'running' || task.status === 'training' || task.status === 'downloading_model') {
-                    alert('该训练任务已经在运行中，请等待完成。');
+                    showAlert('该训练任务已经在运行中，请等待完成。', 'warning');
                     return;
                 }
 
@@ -1281,12 +1281,12 @@ class TrainingManager {
                         document.body.removeChild(loadingToast);
                     }
                     console.error('Error resuming training:', error);
-                    alert('继续训练失败: ' + error.message);
+                    showAlert('继续训练失败: ' + error.message, 'danger');
                 });
             })
             .catch(error => {
                 console.error('Error checking task status:', error);
-                alert('检查任务状态失败');
+                showAlert('检查任务状态失败', 'danger');
             });
     }
 
@@ -1509,7 +1509,7 @@ class TrainingManager {
                 document.body.removeChild(modal);
 
                 // 显示成功消息
-                alert(`删除成功: ${data.message}`);
+                showAlert(`删除成功: ${data.message}`, 'success');
 
                 // 重新加载训练任务列表
                 this.loadTrainingTasks();
@@ -1519,7 +1519,7 @@ class TrainingManager {
                 // 检查是否是404错误（任务已被删除）
                 if (error.message.includes('404')) {
                     // 任务可能已被删除，但仍显示成功消息
-                    alert('训练任务已成功删除');
+                    showAlert('训练任务已成功删除', 'success');
                     
                     // 关闭模态框
                     document.body.removeChild(modal);
@@ -1527,7 +1527,7 @@ class TrainingManager {
                     // 重新加载训练任务列表
                     this.loadTrainingTasks();
                 } else {
-                    alert('删除训练任务失败');
+                    showAlert('删除训练任务失败', 'danger');
                 }
                 confirmButton.disabled = false;
                 confirmButton.textContent = '确认删除';
@@ -1654,14 +1654,14 @@ class TrainingManager {
         stopBtn.className = 'btn btn-danger';
         stopBtn.style.marginRight = '10px';
         stopBtn.style.display = 'none'; // 默认隐藏，根据状态显示
-        stopBtn.onclick = () => {
-            if (confirm('确定要停止训练吗？这将终止当前的训练过程。')) {
+        stopBtn.onclick = async () => {
+            if (await showConfirm('确定要停止训练吗？这将终止当前的训练过程。')) {
                 authenticatedFetch(`${API_URL}/training/${taskId}/stop`, {
                     method: 'POST'
                 })
                 .then(response => {
                     if (response.ok) {
-                        alert('训练已停止');
+                        showAlert('训练已停止', 'success');
                         // 重新加载训练任务列表
                         this.loadTrainingTasks();
                         // 刷新日志
@@ -1674,7 +1674,7 @@ class TrainingManager {
                 })
                 .catch(error => {
                     console.error('Error stopping training:', error);
-                    alert('停止训练失败: ' + error.message);
+                    showAlert('停止训练失败: ' + error.message, 'danger');
                 });
             }
         };
@@ -1909,8 +1909,8 @@ class TrainingManager {
         stopBtn.textContent = '停止训练';
         stopBtn.className = 'btn btn-danger';
         stopBtn.style.marginRight = '10px';
-        stopBtn.onclick = () => {
-            if (confirm('确定要停止训练吗？这将终止当前的训练过程。')) {
+        stopBtn.onclick = async () => {
+            if (await showConfirm('确定要停止训练吗？这将终止当前的训练过程。')) {
                 this.stopTraining(taskId);
                 document.body.removeChild(modal);
             }

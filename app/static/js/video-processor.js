@@ -197,7 +197,7 @@ class VideoProcessor {
 
                 const videoFile = document.getElementById('video-upload').files[0];
                 if (!videoFile) {
-                    alert('请选择视频文件');
+                    showAlert('请选择视频文件', 'warning');
                     return;
                 }
 
@@ -282,8 +282,8 @@ class VideoProcessor {
                         // 绑定删除缓存按钮事件
                         const deleteCacheBtn = document.getElementById('delete-cache-btn');
                         if (deleteCacheBtn) {
-                            deleteCacheBtn.onclick = () => {
-                                if (confirm('确定要删除服务器上的帧缓存吗？')) {
+                            deleteCacheBtn.onclick = async () => {
+                                if (await showConfirm('确定要删除服务器上的帧缓存吗？')) {
                                     authenticatedFetch(`${API_URL}/video/frames/${data.extraction_id}`, {
                                         method: 'DELETE'
                                     })
@@ -296,15 +296,15 @@ class VideoProcessor {
                                     })
                                     .then(result => {
                                         if (result.success) {
-                                            alert('缓存已删除');
+                                            showAlert('缓存已删除', 'success');
                                             // 隐藏结果区域
                                             if (resultArea) resultArea.style.display = 'none';
                                         } else {
-                                            alert('删除失败: ' + result.message);
+                                            showAlert('删除失败: ' + result.message, 'danger');
                                         }
                                     })
-                                    .catch(error => {
-                                        alert('删除失败: ' + error.message);
+                    .catch(error => {
+                                        showAlert('删除失败: ' + error.message, 'danger');
                                     });
                                 }
                             };
@@ -506,7 +506,7 @@ class VideoProcessor {
                     // 关闭加载覆盖层
                     if (window.loadingOverlay) window.loadingOverlay.style.display = 'none';
                     if (window.loadingText) window.loadingText.textContent = '提取完成';
-                    alert('错误: ' + error.message);
+                    showAlert('错误: ' + error.message, 'danger');
                 });
             });
         }
@@ -528,7 +528,7 @@ class VideoProcessor {
 
                 const videoFile = document.getElementById('scenes-video-upload').files[0];
                 if (!videoFile) {
-                    alert('请选择视频文件');
+                    showAlert('请选择视频文件', 'warning');
                     return;
                 }
 
@@ -611,7 +611,7 @@ class VideoProcessor {
                                             extractBtn.textContent = '提取关键帧';
                                             extractBtn.onclick = function() {
                                                 // 这里可以实现提取场景关键帧的功能
-                                                alert('此功能尚未实现');
+                                                showAlert('此功能尚未实现', 'danger');
                                             };
                                             actionsCell.appendChild(extractBtn);
 
@@ -642,7 +642,7 @@ class VideoProcessor {
                     // 关闭加载覆盖层
                     if (window.loadingOverlay) window.loadingOverlay.style.display = 'none';
                     if (window.loadingText) window.loadingText.textContent = '提取完成';
-                    alert('错误: ' + error.message);
+                    showAlert('错误: ' + error.message, 'danger');
                 });
             });
         }
@@ -664,7 +664,7 @@ class VideoProcessor {
 
                 const videoFile = document.getElementById('motion-video-upload').files[0];
                 if (!videoFile) {
-                    alert('请选择视频文件');
+                    showAlert('请选择视频文件', 'warning');
                     return;
                 }
 
@@ -746,7 +746,7 @@ class VideoProcessor {
                                             viewBtn.textContent = '查看详情';
                                             viewBtn.onclick = function() {
                                                 // 这里可以实现查看运动详情的功能
-                                                alert('此功能尚未实现');
+                                                showAlert('此功能尚未实现', 'danger');
                                             };
                                             actionsCell.appendChild(viewBtn);
 
@@ -787,7 +787,7 @@ class VideoProcessor {
                     // 关闭加载覆盖层
                     if (window.loadingOverlay) window.loadingOverlay.style.display = 'none';
                     if (window.loadingText) window.loadingText.textContent = '提取完成';
-                    alert('错误: ' + error.message);
+                    showAlert('错误: ' + error.message, 'danger');
                 });
             });
         }
@@ -1072,7 +1072,7 @@ class VideoProcessor {
             startDetectionBtn.addEventListener('click', () => {
                 const modelId = rtModelSelect.value;
                 if (!modelId) {
-                    alert('请选择模型');
+                    showAlert('请选择模型', 'warning');
                     return;
                 }
 
@@ -1086,7 +1086,7 @@ class VideoProcessor {
                     // 流媒体模式
                     const streamId = document.getElementById('stream-select').value;
                     if (!streamId) {
-                        alert('请选择一个流媒体源');
+                        showAlert('请选择一个流媒体源', 'warning');
                         return;
                     }
                     
@@ -1112,7 +1112,7 @@ class VideoProcessor {
                                 webcamId = nonEmptyOptions[0].value;
                                 console.log('自动选择第一个摄像头:', webcamId);
                             } else {
-                                alert('请选择摄像头');
+                                showAlert('请选择摄像头', 'warning');
                                 return;
                             }
                         }
@@ -1138,7 +1138,7 @@ class VideoProcessor {
                     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                         const errorMessage = '浏览器不支持摄像头访问。请使用现代浏览器（如Chrome、Firefox、Edge）或通过HTTPS访问。';
                         console.error(errorMessage);
-                        alert(errorMessage);
+                        showAlert(errorMessage, 'info');
 
                         // 更新状态
                         document.getElementById('detection-status').innerHTML =
@@ -1161,7 +1161,7 @@ class VideoProcessor {
                             `<span class="badge bg-info">摄像头已就绪</span>`;
 
                         // 设置画布大小
-                        videoElement.onloadedmetadata = () => {
+                        videoElement.onloadedmetadata = async () => {
                             detectionCanvas.width = videoElement.videoWidth;
                             detectionCanvas.height = videoElement.videoHeight;
 
@@ -1221,7 +1221,7 @@ class VideoProcessor {
                             this.startRealTimeDetection(modelId);
                         };
                     })
-                    .catch(error => {
+                    .catch(async error => {
                         console.error('打开摄像头失败:', error);
 
                         // 显示更详细的错误信息
@@ -1237,19 +1237,19 @@ class VideoProcessor {
                         }
 
                         // 显示错误信息
-                        alert('打开摄像头失败: ' + errorMessage);
+                        showAlert('打开摄像头失败: ' + errorMessage, 'danger');
 
                         // 更新状态
                         document.getElementById('detection-status').innerHTML =
                             `<span class="badge bg-danger">摄像头错误: ${errorMessage}</span>`;
 
                         // 尝试使用默认摄像头
-                        if (webcamId !== 'default' && confirm('是否尝试使用默认摄像头？')) {
+                        if (webcamId !== 'default' && await showConfirm('是否尝试使用默认摄像头？')) {
                             // 再次检查浏览器是否支持 mediaDevices API
                             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                                 const errorMessage = '浏览器不支持摄像头访问。请使用现代浏览器（如Chrome、Firefox、Edge）或通过HTTPS访问。';
                                 console.error(errorMessage);
-                                alert(errorMessage);
+                                showAlert(errorMessage, 'info');
                                 return;
                             }
 
@@ -1283,14 +1283,14 @@ class VideoProcessor {
                             })
                             .catch(fallbackError => {
                                 console.error('使用默认摄像头也失败:', fallbackError);
-                                alert('使用默认摄像头也失败: ' + fallbackError.message);
+                                showAlert('使用默认摄像头也失败: ' + fallbackError.message, 'danger');
                             });
                         }
                     });
                 } else {
                     const videoFile = document.getElementById('rt-video-upload').files[0];
                     if (!videoFile) {
-                        alert('请选择视频文件');
+                        showAlert('请选择视频文件', 'warning');
                         return;
                     }
 
@@ -2273,7 +2273,7 @@ class VideoProcessor {
                 .then(response => response.json())
                 .then(data => {
                     if (data.success) {
-                        alert('流媒体创建并启动成功！');
+                        showAlert('流媒体创建并启动成功！', 'success');
                         // 重新加载列表
                         this.loadStreamsManagementList();
                         this.loadStreamsList();
@@ -2285,7 +2285,7 @@ class VideoProcessor {
                     }
                 })
                 .catch(error => {
-                    alert('错误: ' + error.message);
+                    showAlert('错误: ' + error.message, 'danger');
                 });
             });
         }

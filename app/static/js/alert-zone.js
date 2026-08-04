@@ -57,7 +57,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // 如果启用但没有设置区域，提示用户绘制区域
             if (zoneEnabled && !alertZone) {
-                alert('请先绘制报警区域');
+                showAlert('请先绘制报警区域', 'warning');
                 createDrawingCanvas();
                 startDrawingZone();
             }
@@ -81,7 +81,7 @@ function createDrawingCanvas() {
     const detectionCanvas = document.getElementById('detection-canvas');
     if (!detectionCanvas) {
         console.error('未找到检测画布');
-        alert('请先开始检测');
+        showAlert('请先开始检测', 'warning');
         return false;
     }
 
@@ -89,7 +89,7 @@ function createDrawingCanvas() {
     const detectionContainer = detectionCanvas.parentElement;
     if (!detectionContainer) {
         console.error('未找到检测结果容器');
-        alert('未找到检测结果容器，请先开始检测');
+        showAlert('未找到检测结果容器，请先开始检测', 'warning');
         return false;
     }
 
@@ -181,7 +181,7 @@ function startDrawingZone() {
     clearDrawingCanvas();
 
     // 显示提示
-    alert('请在检测结果画面上拖动鼠标绘制矩形报警区域');
+    showAlert('请在检测结果画面上拖动鼠标绘制矩形报警区域', 'warning');
 
     // 启用区域复选框
     document.getElementById('enable-alert-zone').checked = true;
@@ -412,13 +412,13 @@ function clearAlertZone() {
         saveZoneSettings();
 
         // 显示提示
-        alert('报警区域已清除');
+        showAlert('报警区域已清除', 'success');
 
         console.log('清除报警区域完成');
         return true;
     } catch (error) {
         console.error('清除报警区域失败:', error);
-        alert('清除报警区域失败: ' + error.message);
+        showAlert('清除报警区域失败: ' + error.message, 'danger');
         return false;
     }
 }

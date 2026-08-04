@@ -82,7 +82,7 @@ class KeypointsTool {
                     setTimeout(() => {
                         this.outsideAlertShown = false;
                     }, 1000); // 1秒后重置标志
-                    alert('关键点位置已自动调整到标注框内');
+                    showAlert('关键点位置已自动调整到标注框内', 'info');
                 }
             }
             
@@ -419,7 +419,7 @@ class KeypointsTool {
                 
             if (boxes.length === 0) {
                 // 没有找到任何框，提示用户先创建框
-                alert('请先创建一个矩形框标注，然后在该框内添加关键点');
+                showAlert('请先创建一个矩形框标注，然后在该框内添加关键点', 'warning');
                 return;
             } else if (boxes.length === 1) {
                 // 只有一个框，直接选中
@@ -455,7 +455,7 @@ class KeypointsTool {
             finalY = Math.max(selectedAnn.y, Math.min(canvasY, selectedAnn.y + selectedAnn.height));
             
             // 提示用户关键点已自动调整到边界内
-            alert('关键点位置已自动调整到标注框内');
+            showAlert('关键点位置已自动调整到标注框内', 'info');
         }
         
         const boundedX = finalX;
@@ -488,7 +488,7 @@ class KeypointsTool {
         } else {
             // 检查该框的关键点数量是否已达到配置的最大数量
             if (selectedAnn.keypoints.length >= classKeypointConfig.keypoints_count) {
-                alert(`类别 "${className}" 的关键点数量已达上限（${classKeypointConfig.keypoints_count}个）！`);
+                showAlert(`类别 "${className}" 的关键点数量已达上限（${classKeypointConfig.keypoints_count}个）！`, 'info');
                 return;
             }
                 

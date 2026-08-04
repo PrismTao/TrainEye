@@ -521,7 +521,7 @@ class AnnotationManager {
     }
     
     showError(message) {
-        alert(message); // 简单的错误提示，可以改进为更好的UI
+        showAlert(message, 'info'); // 简单的错误提示，可以改进为更好的UI
     }
 }
 

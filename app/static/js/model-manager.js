@@ -154,7 +154,7 @@ class ModelManager {
                 console.error('Error loading models:', error);
                 // 只在模型页面显示错误提示
                 if (document.getElementById('models-table-body')) {
-                    alert('加载模型失败');
+                    showAlert('加载模型失败', 'danger');
                 }
             });
     }
@@ -173,8 +173,8 @@ class ModelManager {
     }
 
     // 加载预置模型
-    loadDefaultModels() {
-        if (confirm('确定要加载预置模型吗？这将会导入models目录和项目根目录下的.pt模型文件到系统中。\n注意：已存在的模型将被跳过。')) {
+    async loadDefaultModels() {
+        if (await showConfirm('确定要加载预置模型吗？这将会导入models目录和项目根目录下的.pt模型文件到系统中。\n注意：已存在的模型将被跳过。')) {
             // 显示加载中提示
             this.showLoadingOverlay('正在加载预置模型，请稍候...');
             
@@ -196,17 +196,17 @@ class ModelManager {
                 // 显示成功消息
                 if (data.success) {
                     const message = `加载预置模型成功！\n共找到 ${data.total} 个模型文件，导入了 ${data.imported} 个新模型。`;
-                    alert(message);
+                    showAlert(message, 'info');
                     // 重新加载模型列表
                     this.loadModels();
                 } else {
-                    alert('加载预置模型失败：' + (data.message || '未知错误'));
+                    showAlert('加载预置模型失败：' + (data.message || '未知错误'), 'danger');
                 }
             })
             .catch(error => {
                 // 隐藏加载中提示
                 this.hideLoadingOverlay();
-                alert('加载预置模型失败：' + error.message);
+                showAlert('加载预置模型失败：' + error.message, 'danger');
             });
         }
     }
@@ -310,7 +310,7 @@ class ModelManager {
 
         // 检查必填字段
         if (!typeInput.value || !taskInput.value || !fileInput.files[0]) {
-            alert('请填写必填字段');
+            showAlert('请填写必填字段', 'warning');
             return;
         }
 
@@ -371,10 +371,10 @@ class ModelManager {
                 // 尝试解析错误响应
                 try {
                     const response = JSON.parse(xhr.responseText);
-                    alert('上传模型失败: ' + (response.detail || response.message || xhr.statusText));
+                    showAlert('上传模型失败: ' + (response.detail || response.message || xhr.statusText), 'danger');
                 } catch (e) {
                     // 如果无法解析JSON，显示原始错误文本
-                    alert('上传模型失败: ' + (xhr.statusText || '未知错误'));
+                    showAlert('上传模型失败: ' + (xhr.statusText || '未知错误'), 'danger');
                 }
             }
         };
@@ -391,12 +391,12 @@ class ModelManager {
             if (xhr.responseText) {
                 try {
                     const response = JSON.parse(xhr.responseText);
-                    alert('上传模型失败: ' + (response.detail || response.message || '网络错误'));
+                    showAlert('上传模型失败: ' + (response.detail || response.message || '网络错误'), 'danger');
                 } catch (e) {
-                    alert('上传模型失败: 网络错误或服务器无响应');
+                    showAlert('上传模型失败: 网络错误或服务器无响应', 'danger');
                 }
             } else {
-                alert('上传模型失败: 网络错误或服务器无响应');
+                showAlert('上传模型失败: 网络错误或服务器无响应', 'danger');
             }
         };
 
@@ -405,7 +405,7 @@ class ModelManager {
             if (submitButton && submitButton.disabled) {
                 submitButton.disabled = false;
                 submitButton.textContent = '确定';
-                alert('上传操作超时，请刷新页面后重试');
+                showAlert('上传操作超时，请刷新页面后重试', 'danger');
             }
         }, 600000); // 10分钟超时
 
@@ -414,8 +414,8 @@ class ModelManager {
     }
 
     // 释放模型
-    releaseModel(modelId) {
-        if (!confirm('确定要释放这个模型吗？这将解除模型与所有检测任务的关联，使其可以被删除。')) {
+    async releaseModel(modelId) {
+        if (!await showConfirm('确定要释放这个模型吗？这将解除模型与所有检测任务的关联，使其可以被删除。')) {
             return;
         }
 
@@ -446,16 +446,16 @@ class ModelManager {
             self.disabled = false;
             
             if (data.success) {
-                alert('模型释放成功！现在可以删除该模型了。');
+                showAlert('模型释放成功！现在可以删除该模型了。', 'success');
             } else {
-                alert('释放模型失败：' + (data.message || '未知错误'));
+                showAlert('释放模型失败：' + (data.message || '未知错误'), 'danger');
             }
         })
         .catch(error => {
             // 恢复按钮状态
             self.innerHTML = originalText;
             self.disabled = false;
-            alert('释放模型失败：' + error.message);
+            showAlert('释放模型失败：' + error.message, 'danger');
         });
     }
 
@@ -539,13 +539,13 @@ class ModelManager {
 
                     // 显示更友好的错误提示
                     if (error.message.includes('being used by training tasks')) {
-                        alert('无法删除模型：该模型正在被训练任务使用');
+                        showAlert('无法删除模型：该模型正在被训练任务使用', 'danger');
                     } else if (error.message.includes('output of training tasks')) {
-                        alert('无法删除模型：该模型是训练任务的输出模型');
+                        showAlert('无法删除模型：该模型是训练任务的输出模型', 'danger');
                     } else if (error.message.includes('being used by detection tasks')) {
-                        alert('无法删除模型：该模型正在被检测任务使用');
+                        showAlert('无法删除模型：该模型正在被检测任务使用', 'danger');
                     } else {
-                        alert('删除模型失败: ' + error.message);
+                        showAlert('删除模型失败: ' + error.message, 'danger');
                     }
                 });
         });
@@ -560,7 +560,7 @@ class ModelManager {
     viewModelStructure(modelId) {
         // 检查modelId是否有效
         if (!modelId || modelId === 'null' || modelId === 'undefined') {
-            alert('模型ID无效，无法查看模型结构');
+            showAlert('模型ID无效，无法查看模型结构', 'danger');
             return;
         }
         
@@ -578,14 +578,14 @@ class ModelManager {
                     data.model_id = modelId;  // 确保modelId在data对象中
                     this.showModelStructureModal(data);
                 } else {
-                    alert('获取模型结构失败：' + (data.detail || '未知错误'));
+                    showAlert('获取模型结构失败：' + (data.detail || '未知错误'), 'danger');
                 }
             })
             .catch(error => {
                 // 隐藏加载中提示
                 this.hideLoadingOverlay();
                 console.error('Error getting model structure:', error);
-                alert('获取模型结构失败：' + error.message);
+                showAlert('获取模型结构失败：' + error.message, 'danger');
             });
     }
 
@@ -1001,13 +1001,13 @@ class ModelManager {
 
 
     // 统一的模型剪枝函数
-    performModelPruning(modelName) {
+    async performModelPruning(modelName) {
         // 从模态框获取模型ID，而不是依赖全局变量
         const modal = document.getElementById('modelStructureModal');
         const modelId = modal ? modal.dataset.modelId : null;
             
         if (!modelId || modelId === 'null' || modelId === 'undefined') {
-            alert('模型ID无效，无法执行剪枝操作');
+            showAlert('模型ID无效，无法执行剪枝操作', 'danger');
             return;
         }
             
@@ -1031,7 +1031,7 @@ class ModelManager {
         
         // 验证剪枝比例是否合理
         if (pruneRatio < 0.1 || pruneRatio > 0.9) {
-            alert('剪枝比例应在0.1-0.9之间（10%-90%）');
+            showAlert('剪枝比例应在0.1-0.9之间（10%-90%）', 'info');
             return;
         }
         
@@ -1052,16 +1052,16 @@ class ModelManager {
         }
             
         if (selectedModules.length === 0) {
-            alert('请至少选择一个模块进行剪枝');
+            showAlert('请至少选择一个模块进行剪枝', 'warning');
             return;
         }
         
-        if (!confirm(`确定要对模型进行剪枝吗？将剪枝 ${selectedModules.length} 个模块`)) {
+        if (!await showConfirm(`确定要对模型进行剪枝吗？将剪枝 ${selectedModules.length} 个模块`)) {
             return;
         }
     
         if (!newModelName.trim()) {
-            alert('请输入新模型名称');
+            showAlert('请输入新模型名称', 'warning');
             return;
         }
     
@@ -1146,7 +1146,7 @@ class ModelManager {
                     }
                 }
                 
-                alert(successMessage);
+                showAlert(successMessage, 'info');
                             
                 // 关闭所有模态框
                 document.querySelectorAll('.modal').forEach(modal => {
@@ -1158,7 +1158,7 @@ class ModelManager {
                 // 刷新模型列表
                 this.loadModels();
             } else {
-                alert('模型剪枝失败：' + (data.detail || '未知错误')); 
+                showAlert('模型剪枝失败：' + (data.detail || '未知错误'), 'danger'); 
             }
         })
         .catch(error => {
@@ -1174,9 +1174,9 @@ class ModelManager {
             
             // 增强错误处理
             if (error.message.includes('所选模块均不可剪枝')) {
-                alert('模型剪枝失败：' + error.message + '\n提示：请检查您选择的模块是否支持当前剪枝类型，或者尝试启用“关闭剪枝控制”选项。');
+                showAlert('模型剪枝失败：' + error.message + '\n提示：请检查您选择的模块是否支持当前剪枝类型，或者尝试启用“关闭剪枝控制”选项。', 'danger');
             } else {
-                alert('模型剪枝失败：' + error.message);
+                showAlert('模型剪枝失败：' + error.message, 'danger');
             }
         });
     }
@@ -1224,7 +1224,7 @@ class ModelManager {
     analyzeModel(modelId) {
         // 检查modelId是否有效
         if (!modelId || modelId === 'null' || modelId === 'undefined') {
-            alert('模型ID无效，无法执行模型分析');
+            showAlert('模型ID无效，无法执行模型分析', 'danger');
             return;
         }
 
@@ -1251,14 +1251,14 @@ class ModelManager {
             if (data.analysis) {
                 this.showAnalysisResults(data);
             } else {
-                alert('模型分析失败：' + (data.detail || '未知错误'));
+                showAlert('模型分析失败：' + (data.detail || '未知错误'), 'danger');
             }
         })
         .catch(error => {
             // 隐藏加载中提示
             this.hideLoadingOverlay();
             console.error('Error analyzing model:', error);
-            alert('模型分析失败：' + error.message);
+            showAlert('模型分析失败：' + error.message, 'danger');
         });
     }
     

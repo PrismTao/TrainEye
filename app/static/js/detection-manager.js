@@ -246,7 +246,7 @@ class DetectionManager {
         const resultContentContainer = document.getElementById('result-container');
 
         if (!modelSelect.value || !fileInput.files[0]) {
-            alert('请选择模型和上传文件');
+            showAlert('请选择模型和上传文件', 'warning');
             return;
         }
 
@@ -370,7 +370,7 @@ class DetectionManager {
         const iouThresholdB = document.getElementById('iou-threshold-b');
         
         if (!modelSelectA.value || !modelSelectB.value || !fileInput.files[0]) {
-            alert('请选择两个模型和上传文件');
+            showAlert('请选择两个模型和上传文件', 'warning');
             return;
         }
 

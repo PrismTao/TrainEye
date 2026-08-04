@@ -303,7 +303,7 @@ class SAM3Tool {
                 this.processTextPrompt(textInput);
                 document.body.removeChild(modal);
             } else {
-                alert('请输入文本提示');
+                showAlert('请输入文本提示', 'warning');
             }
         });
 

@@ -149,7 +149,7 @@ class UserManager {
             })
             .catch(error => {
                 console.error('获取用户列表失败:', error);
-                alert('获取用户列表失败: ' + error.message);
+                showAlert('获取用户列表失败: ' + error.message, 'danger');
             });
     }
 
@@ -202,22 +202,22 @@ class UserManager {
         
         // 表单验证
         if (!username || !password || !confirmPassword) {
-            alert('请填写所有字段');
+            showAlert('请填写所有字段', 'warning');
             return;
         }
         
         if (username.length < 3) {
-            alert('用户名长度至少为3个字符');
+            showAlert('用户名长度至少为3个字符', 'warning');
             return;
         }
         
         if (password.length < 6) {
-            alert('密码长度至少为6个字符');
+            showAlert('密码长度至少为6个字符', 'warning');
             return;
         }
         
         if (password !== confirmPassword) {
-            alert('两次输入的密码不一致');
+            showAlert('两次输入的密码不一致', 'warning');
             return;
         }
         
@@ -244,13 +244,13 @@ class UserManager {
             throw new Error('添加用户失败');
         })
         .then(() => {
-            alert('用户添加成功');
+            showAlert('用户添加成功', 'success');
             modal.hide();
             // 重新加载用户列表
             this.loadUsersList();
         })
         .catch(error => {
-            alert('错误: ' + error.message);
+            showAlert('错误: ' + error.message, 'danger');
             console.error('添加用户失败:', error);
         });
     }
@@ -310,7 +310,7 @@ class UserManager {
                 modal.show();
             })
             .catch(error => {
-                alert('错误: ' + error.message);
+                showAlert('错误: ' + error.message, 'danger');
                 console.error('获取用户信息失败:', error);
             });
     }
@@ -326,22 +326,22 @@ class UserManager {
         
         // 表单验证
         if (!username) {
-            alert('请填写用户名');
+            showAlert('请填写用户名', 'warning');
             return;
         }
         
         if (username.length < 3) {
-            alert('用户名长度至少为3个字符');
+            showAlert('用户名长度至少为3个字符', 'warning');
             return;
         }
         
         if (password || confirmPassword) {
             if (password !== confirmPassword) {
-                alert('两次输入的密码不一致');
+                showAlert('两次输入的密码不一致', 'warning');
                 return;
             }
             if (password.length < 6) {
-                alert('密码长度至少为6个字符');
+                showAlert('密码长度至少为6个字符', 'warning');
                 return;
             }
         }
@@ -374,27 +374,27 @@ class UserManager {
             throw new Error('更新用户失败');
         })
         .then(() => {
-            alert('用户更新成功');
+            showAlert('用户更新成功', 'success');
             modal.hide();
             // 重新加载用户列表
             this.loadUsersList();
         })
         .catch(error => {
-            alert('错误: ' + error.message);
+            showAlert('错误: ' + error.message, 'danger');
             console.error('更新用户失败:', error);
         });
     }
 
     // 确认删除用户
-    confirmDeleteUser(userId) {
-        if (confirm('确定要删除这个用户吗？')) {
+    async confirmDeleteUser(userId) {
+        if (await showConfirm('确定要删除这个用户吗？')) {
             // 调用删除用户API
             authenticatedFetch(`${API_URL}/auth/users/${String(userId)}`, {
                 method: 'DELETE'
             })
             .then(response => {
                 if (response.ok) {
-                    alert('用户删除成功');
+                    showAlert('用户删除成功', 'success');
                     // 重新加载用户列表
                     this.loadUsersList();
                 } else {
@@ -402,7 +402,7 @@ class UserManager {
                 }
             })
             .catch(error => {
-                alert('错误: ' + error.message);
+                showAlert('错误: ' + error.message, 'danger');
                 console.error('删除用户失败:', error);
             });
         }

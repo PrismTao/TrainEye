@@ -198,7 +198,7 @@ class DatasetManager {
             })
             .catch(error => {
                 console.error('Error loading datasets:', error);
-                alert('加载数据集失败');
+                showAlert('加载数据集失败', 'danger');
             });
     }
 
@@ -322,7 +322,7 @@ class DatasetManager {
         const cancelButton = document.querySelector('.cancel-upload');
 
         if (!nameInput.value || !fileInput.files[0]) {
-            alert('请填写必填字段');
+            showAlert('请填写必填字段', 'warning');
             return;
         }
 
@@ -458,7 +458,7 @@ class DatasetManager {
                                 window.memoryManager.clearInterval(statusCheckInterval);
                                 progressStatus.textContent = '上传失败';
                                 progressDetails.innerHTML = `错误: ${statusData.error || '未知错误'}`;
-                                alert('上传数据集失败: ' + (statusData.error || '未知错误'));
+                                showAlert('上传数据集失败: ' + (statusData.error || '未知错误'), 'danger');
                             }
                         } catch (error) {
                             console.error('Error checking upload status:', error);
@@ -468,7 +468,7 @@ class DatasetManager {
                     }, 1000); // 每秒检查一次状态
                 } else {
                     progressStatus.textContent = '上传失败';
-                    alert('上传数据集失败: ' + xhr.statusText);
+                    showAlert('上传数据集失败: ' + xhr.statusText, 'danger');
                 }
             };
 
@@ -476,7 +476,7 @@ class DatasetManager {
             xhr.onerror = () => {
                 progressStatus.textContent = '上传失败';
                 progressDetails.innerHTML = '网络错误，请检查您的网络连接';
-                alert('上传数据集失败: 网络错误');
+                showAlert('上传数据集失败: 网络错误', 'danger');
             };
 
             // 取消上传按钮
@@ -499,7 +499,7 @@ class DatasetManager {
             console.error('Error uploading dataset:', error);
             progressStatus.textContent = '上传失败';
             progressDetails.innerHTML = `错误: ${error.message}`;
-            alert('上传数据集失败: ' + error.message);
+            showAlert('上传数据集失败: ' + error.message, 'danger');
         }
     }
 
@@ -1012,7 +1012,7 @@ class DatasetManager {
         const template = document.getElementById('convert-coco-template');
         if (!template) {
             console.error('convert-coco-template not found');
-            alert('找不到COCO格式JSON转换模板，请刷新页面重试');
+            showAlert('找不到COCO格式JSON转换模板，请刷新页面重试', 'danger');
             return;
         }
 
@@ -1082,7 +1082,7 @@ class DatasetManager {
                         })
                         .catch(error => {
                             console.error('打开文件夹失败:', error);
-                            alert('打开文件夹失败: ' + error.message);
+                            showAlert('打开文件夹失败: ' + error.message, 'danger');
                         });
                     }
                 });
@@ -1128,13 +1128,13 @@ class DatasetManager {
         const modalSubmit = document.getElementById('modalSubmit');
 
         if (!fileInput || !fileInput.files[0]) {
-            alert('请选择COCO格式的JSON文件');
+            showAlert('请选择COCO格式的JSON文件', 'warning');
             return;
         }
 
         // 验证文件类型
         if (!fileInput.files[0].name.endsWith('.json')) {
-            alert('请选择JSON格式的COCO数据集文件');
+            showAlert('请选择JSON格式的COCO数据集文件', 'warning');
             return;
         }
 
@@ -1211,10 +1211,10 @@ class DatasetManager {
                     try {
                         const response = JSON.parse(xhr.responseText);
                         statusContainer.textContent = `转换失败: ${response.detail || '未知错误'}`;
-                        alert(`COCO格式JSON转换失败: ${response.detail || '未知错误'}`);
+                        showAlert(`COCO格式JSON转换失败: ${response.detail || '未知错误'}`, 'danger');
                     } catch (e) {
                         statusContainer.textContent = `转换失败: ${xhr.statusText}`;
-                        alert(`COCO格式JSON转换失败: ${xhr.statusText}`);
+                        showAlert(`COCO格式JSON转换失败: ${xhr.statusText}`, 'danger');
                     }
 
                     // 重置按钮状态
@@ -1226,7 +1226,7 @@ class DatasetManager {
             // 上传错误事件
             xhr.onerror = () => {
                 statusContainer.textContent = '转换失败: 网络错误';
-                alert('COCO格式JSON转换失败: 网络错误');
+                showAlert('COCO格式JSON转换失败: 网络错误', 'danger');
 
                 // 重置按钮状态
                 modalSubmit.disabled = false;
@@ -1238,7 +1238,7 @@ class DatasetManager {
         } catch (error) {
             console.error('Error converting COCO JSON:', error);
             statusContainer.textContent = `转换失败: ${error.message}`;
-            alert('COCO格式JSON转换失败: ' + error.message);
+            showAlert('COCO格式JSON转换失败: ' + error.message, 'danger');
 
             // 重置按钮状态
             modalSubmit.disabled = false;
@@ -1255,7 +1255,7 @@ class DatasetManager {
             const modalElement = document.getElementById('mainModal');
             if (!modalElement) {
                 console.error('Modal element not found');
-                alert('找不到模态框元素，请刷新页面重试');
+                showAlert('找不到模态框元素，请刷新页面重试', 'danger');
                 return;
             }
 
@@ -1271,7 +1271,7 @@ class DatasetManager {
                 }
             } catch (error) {
                 console.error('Error creating Bootstrap modal:', error);
-                alert('创建模态框实例失败: ' + error.message);
+                showAlert('创建模态框实例失败: ' + error.message, 'danger');
                 return;
             }
 
@@ -1282,7 +1282,7 @@ class DatasetManager {
 
             if (!modalTitle || !modalBody || !modalSubmit) {
                 console.error('Modal elements not found:', { modalTitle, modalBody, modalSubmit });
-                alert('找不到模态框内部元素，请刷新页面重试');
+                showAlert('找不到模态框内部元素，请刷新页面重试', 'danger');
                 return;
             }
 
@@ -1293,7 +1293,7 @@ class DatasetManager {
             const template = document.getElementById('import-coco-dataset-template');
             if (!template) {
                 console.error('import-coco-dataset-template not found');
-                alert('找不到COCO数据集导入模板，请刷新页面重试');
+                showAlert('找不到COCO数据集导入模板，请刷新页面重试', 'danger');
                 return;
             }
 
@@ -1314,7 +1314,7 @@ class DatasetManager {
                 console.log('Modal shown successfully');
             } catch (error) {
                 console.error('Error showing modal:', error);
-                alert('显示模态框失败: ' + error.message);
+                showAlert('显示模态框失败: ' + error.message, 'danger');
 
                 // 尝试使用原生方法显示
                 modalElement.style.display = 'block';
@@ -1367,7 +1367,7 @@ class DatasetManager {
             console.log('showImportCocoDatasetModal completed successfully');
         } catch (error) {
             console.error('Unhandled error in showImportCocoDatasetModal:', error);
-            alert('显示COCO数据集导入模态框时发生错误: ' + error.message);
+            showAlert('显示COCO数据集导入模态框时发生错误: ' + error.message, 'danger');
         }
     }
 
@@ -1388,13 +1388,13 @@ class DatasetManager {
         const modalSubmit = document.getElementById('modalSubmit');
 
         if (!nameInput || !fileInput || !fileInput.files[0]) {
-            alert('请填写必填字段并选择COCO格式的JSON文件');
+            showAlert('请填写必填字段并选择COCO格式的JSON文件', 'warning');
             return;
         }
 
         // 验证文件类型
         if (!fileInput.files[0].name.endsWith('.json')) {
-            alert('请选择JSON格式的COCO数据集文件');
+            showAlert('请选择JSON格式的COCO数据集文件', 'warning');
             return;
         }
 
@@ -1479,16 +1479,16 @@ class DatasetManager {
                     this.loadDatasets();
 
                     // 显示成功消息
-                    alert('COCO数据集导入成功！');
+                    showAlert('COCO数据集导入成功！', 'success');
                 } else {
                     // 上传失败
                     try {
                         const response = JSON.parse(xhr.responseText);
                         statusContainer.textContent = `导入失败: ${response.detail || '未知错误'}`;
-                        alert(`导入COCO数据集失败: ${response.detail || '未知错误'}`);
+                        showAlert(`导入COCO数据集失败: ${response.detail || '未知错误'}`, 'danger');
                     } catch (e) {
                         statusContainer.textContent = `导入失败: ${xhr.statusText}`;
-                        alert(`导入COCO数据集失败: ${xhr.statusText}`);
+                        showAlert(`导入COCO数据集失败: ${xhr.statusText}`, 'danger');
                     }
 
                     // 重置按钮状态
@@ -1500,7 +1500,7 @@ class DatasetManager {
             // 上传错误事件
             xhr.onerror = () => {
                 statusContainer.textContent = '导入失败: 网络错误';
-                alert('导入COCO数据集失败: 网络错误');
+                showAlert('导入COCO数据集失败: 网络错误', 'danger');
 
                 // 重置按钮状态
                 modalSubmit.disabled = false;
@@ -1512,7 +1512,7 @@ class DatasetManager {
         } catch (error) {
             console.error('Error importing COCO dataset:', error);
             statusContainer.textContent = `导入失败: ${error.message}`;
-            alert('导入COCO数据集失败: ' + error.message);
+            showAlert('导入COCO数据集失败: ' + error.message, 'danger');
 
             // 重置按钮状态
             modalSubmit.disabled = false;
@@ -1536,7 +1536,7 @@ class DatasetManager {
             const dirPath = dirPathInput.value.trim();
 
             if (!dirPath) {
-                alert('请先选择数据集文件夹');
+                showAlert('请先选择数据集文件夹', 'warning');
                 return;
             }
 
@@ -1582,7 +1582,7 @@ class DatasetManager {
                     });
             } else {
                 console.error('local-dataset-info container not found');
-                alert('验证失败：无法显示验证结果');
+                showAlert('验证失败：无法显示验证结果', 'danger');
             }
         };
     }
@@ -1601,7 +1601,7 @@ class DatasetManager {
         const randomSeed = document.getElementById('local-random-seed');
 
         if (!nameInput || !descriptionInput || !dirPathInput) {
-            alert('表单字段缺失');
+            showAlert('表单字段缺失', 'info');
             return;
         }
 
@@ -1610,13 +1610,13 @@ class DatasetManager {
         const directoryName = dirPathInput.value.trim();
 
         if (!name) {
-            alert('请输入数据集名称');
+            showAlert('请输入数据集名称', 'warning');
             nameInput.focus();
             return;
         }
 
         if (!directoryName) {
-            alert('请选择数据集目录');
+            showAlert('请选择数据集目录', 'warning');
             return;
         }
 
@@ -1689,11 +1689,11 @@ class DatasetManager {
             // 重新加载数据集列表
             this.loadDatasets();
             // 显示成功消息
-            alert('数据集导入成功');
+            showAlert('数据集导入成功', 'success');
         })
         .catch(error => {
             console.error('Error importing local dataset:', error);
-            alert('导入数据集失败: ' + error.message);
+            showAlert('导入数据集失败: ' + error.message, 'danger');
             // 重置按钮状态
             if (modalSubmit) {
                 modalSubmit.disabled = false;
@@ -1763,7 +1763,7 @@ class DatasetManager {
                     // 重新加载数据集列表
                     this.loadDatasets();
                     // 显示成功消息
-                    alert('数据集删除成功');
+                    showAlert('数据集删除成功', 'success');
                 } else {
                     // 如果响应不成功，尝试解析错误消息
                     return response.json().then(data => {
@@ -1774,7 +1774,7 @@ class DatasetManager {
             .catch(error => {
                 console.error('Error deleting dataset:', error);
                 // 显示错误消息
-                alert(`删除数据集失败: ${error.message}`);
+                showAlert(`删除数据集失败: ${error.message}`, 'danger');
                 // 重置按钮状态
                 confirmButton.disabled = false;
                 confirmButton.textContent = '确认删除';
@@ -1869,11 +1869,11 @@ class DatasetManager {
             // 重新加载数据集列表
             this.loadDatasets();
             // 显示成功消息
-            alert(`数据集分割成功！\n训练集: ${result.result.train}张图像\n验证集: ${result.result.val}张图像\n测试集: ${result.result.test}张图像`);
+            showAlert(`数据集分割成功！\n训练集: ${result.result.train}张图像\n验证集: ${result.result.val}张图像\n测试集: ${result.result.test}张图像`, 'success');
         })
         .catch(error => {
             console.error('Error splitting dataset:', error);
-            alert('分割数据集失败: ' + error.message);
+            showAlert('分割数据集失败: ' + error.message, 'danger');
             // 重置按钮状态
             modalSubmit.disabled = false;
             modalSubmit.textContent = '确定';

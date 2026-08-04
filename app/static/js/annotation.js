@@ -452,7 +452,7 @@ class AnnotationTool {
                 this.redraw();
                 return;
             } else {
-                alert('SAM3工具未加载，请稍后再试');
+                showAlert('SAM3工具未加载，请稍后再试', 'warning');
                 // 切换回segment工具
                 finalToolType = 'segment';
             }
@@ -1261,7 +1261,7 @@ class AnnotationTool {
         this.projectId = urlParams.get('project_id');
         
         if (!this.projectId) {
-            alert('未指定项目ID');
+            showAlert('未指定项目ID', 'info');
             return;
         }
         
@@ -1308,7 +1308,7 @@ class AnnotationTool {
             }
         } catch (error) {
             console.error('加载项目失败:', error);
-            alert('加载项目失败');
+            showAlert('加载项目失败', 'danger');
         }
     }
     
@@ -1322,7 +1322,7 @@ class AnnotationTool {
         }
     }
     
-    loadClasses() {
+    async loadClasses() {
         const classList = document.getElementById('class-list');
         classList.innerHTML = '';
         
@@ -1349,7 +1349,7 @@ class AnnotationTool {
     async deleteCurrentImage() {
         if (!this.currentImageData) return;
         
-        if (!confirm(`确定要删除图片 "${this.currentImageData.image_name}" 吗？\n此操作不可恢复！`)) {
+        if (!await showConfirm(`确定要删除图片 "${this.currentImageData.image_name}" 吗？\n此操作不可恢复！`)) {
             return;
         }
         
@@ -2989,7 +2989,7 @@ class AnnotationTool {
         return colors[classId % colors.length];
     }
     
-    removeAnnotation(index) {
+    async removeAnnotation(index) {
         // 根据当前工具类型处理删除操作
         if (this.currentTool === 'segment') {
             this.segmentationTool.removeSegment(index);
@@ -3009,8 +3009,8 @@ class AnnotationTool {
         this.saveAnnotation();
     }
     
-    clearAllAnnotations() {
-        if (confirm('确定要清除所有标注吗？')) {
+    async clearAllAnnotations() {
+        if (await showConfirm('确定要清除所有标注吗？')) {
             this.annotations = [];
             this.updateAnnotationList();
             this.redraw();
@@ -3059,7 +3059,7 @@ class AnnotationTool {
                        `无标注的图片：${unannotatedCount} 张\n\n` +
                        `确定要继续吗？`;
         
-        if (!confirm(message)) return;
+        if (!await showConfirm(message)) return;
         
         try {
             const response = await authenticatedFetch(`/api/annotation/projects/${this.projectId}/mark-all-completed`, {
@@ -3418,10 +3418,10 @@ class AnnotationTool {
     }
     
     // 显示自动标注模态框
-    showAutoAnnotateModal() {
+    async showAutoAnnotateModal() {
         // 检查是否有正在进行的自动标注任务
         if (this.isAutoAnnotating) {
-            if (confirm('有AI标注任务正在进行，是否停止之前的任务并开始新的标注？')) {
+            if (await showConfirm('有AI标注任务正在进行，是否停止之前的任务并开始新的标注？')) {
                 this.stopAutoAnnotate();
             } else {
                 return;
@@ -3429,7 +3429,7 @@ class AnnotationTool {
         }
         
         if (this.availableModels.length === 0) {
-            alert('没有可用的模型，请先上传模型文件');
+            showAlert('没有可用的模型，请先上传模型文件', 'warning');
             return;
         }
         
@@ -3559,7 +3559,7 @@ class AnnotationTool {
             if (modelId) {
                 this.showModelClasses(modelId);
             } else {
-                alert('请先选择模型');
+                showAlert('请先选择模型', 'warning');
             }
         });
         
@@ -3570,7 +3570,7 @@ class AnnotationTool {
             const annotateOption = document.querySelector('input[name="auto-annotate-option"]:checked').value;
             
             if (!modelId) {
-                alert('请选择模型');
+                showAlert('请选择模型', 'warning');
                 return;
             }
             
@@ -3674,7 +3674,7 @@ class AnnotationTool {
             }
         } catch (error) {
             console.error('获取模型类别失败:', error);
-            alert('获取模型类别失败');
+            showAlert('获取模型类别失败', 'danger');
         }
     }
     
@@ -3728,7 +3728,7 @@ class AnnotationTool {
                 this.updateProjectClasses(editedClasses);
                 modal.hide();
             } else {
-                alert('请至少保留一个类别');
+                showAlert('请至少保留一个类别', 'warning');
             }
         });
         
@@ -3808,7 +3808,7 @@ class AnnotationTool {
             });
             
             if (newClasses.length === 0) {
-                alert('请至少保留一个类别');
+                showAlert('请至少保留一个类别', 'warning');
                 return;
             }
             

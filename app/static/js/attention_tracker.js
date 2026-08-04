@@ -287,7 +287,7 @@ function startCameraTracking() {
         }
     } catch (error) {
         console.error('启动摄像头追踪时发生错误:', error);
-        alert('启动摄像头追踪失败: ' + error.message);
+        showAlert('启动摄像头追踪失败: ' + error.message, 'danger');
     }
 
     // 获取摄像头设备ID和追踪状态元素
@@ -437,7 +437,7 @@ function startCameraTracking() {
 
             // 显示简单错误提示
             let errorMessage = '启动摄像头追踪失败: ' + error.message;
-            alert(errorMessage);
+            showAlert(errorMessage, 'info');
             
             // 恢复按钮状态
             const startButton = document.getElementById('start-camera-tracking');

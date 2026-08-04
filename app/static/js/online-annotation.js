@@ -335,7 +335,7 @@ class OnlineAnnotation {
         const halfPrecision = document.getElementById('sam3-half-precision').checked;
         
         if (!modelPath) {
-            alert('请先选择或输入模型路径');
+            showAlert('请先选择或输入模型路径', 'warning');
             return;
         }
         
@@ -459,7 +459,7 @@ class OnlineAnnotation {
         const halfPrecision = document.getElementById('sam3-half-precision').checked;
         
         if (!modelPath) {
-            alert('请输入模型路径');
+            showAlert('请输入模型路径', 'warning');
             return;
         }
         
@@ -485,7 +485,7 @@ class OnlineAnnotation {
             return response.json();
         })
         .then(data => {
-            alert('SAM3配置保存成功！');
+            showAlert('SAM3配置保存成功！', 'success');
             const modalElement = document.getElementById('mainModal');
             const bsModal = bootstrap.Modal.getInstance(modalElement);
             if (bsModal) {
@@ -494,7 +494,7 @@ class OnlineAnnotation {
         })
         .catch(error => {
             console.error('Error saving SAM3 config:', error);
-            alert('保存配置失败: ' + error.message);
+            showAlert('保存配置失败: ' + error.message, 'danger');
         });
     }
 
@@ -617,7 +617,7 @@ class OnlineAnnotation {
                             });
                     });
                 } else {
-                    alert('目录浏览器未加载，请刷新页面重试');
+                    showAlert('目录浏览器未加载，请刷新页面重试', 'warning');
                 }
             });
         }
@@ -683,7 +683,7 @@ class OnlineAnnotation {
                 if (document.querySelectorAll('.class-keypoints-item').length > 1) {
                     item.remove();
                 } else {
-                    alert('至少需要保留一个类别配置');
+                    showAlert('至少需要保留一个类别配置', 'warning');
                 }
             });
         });
@@ -700,7 +700,7 @@ class OnlineAnnotation {
                 if (document.querySelectorAll('.class-keypoints-item').length > 1) {
                     item.remove();
                 } else {
-                    alert('至少需要保留一个类别配置');
+                    showAlert('至少需要保留一个类别配置', 'warning');
                 }
             });
         });
@@ -776,7 +776,7 @@ class OnlineAnnotation {
                         inputGroup.remove();
                         this.updateKeypointIndices(item);
                     } else {
-                        alert('至少需要保留一个关键点');
+                        showAlert('至少需要保留一个关键点', 'warning');
                     }
                 });
             }
@@ -803,7 +803,7 @@ class OnlineAnnotation {
         
         const maxCount = parseInt(globalKeypointsCountInput.value) || 0;
         if (existingInputs.length >= maxCount) {
-            alert(`已达到设定的关键点数量上限（${maxCount}个）！`);
+            showAlert(`已达到设定的关键点数量上限（${maxCount}个）！`, 'info');
             return;
         }
         
@@ -826,7 +826,7 @@ class OnlineAnnotation {
                 inputGroup.remove();
                 this.updateKeypointIndices(item);
             } else {
-                alert('至少需要保留一个关键点');
+                showAlert('至少需要保留一个关键点', 'warning');
             }
         });
     }
@@ -846,13 +846,13 @@ class OnlineAnnotation {
     getClassKeypointsData() {
         const globalKeypointsCountInput = document.getElementById('global-keypoints-count');
         if (!globalKeypointsCountInput) {
-            alert('请设置关键点数量');
+            showAlert('请设置关键点数量', 'warning');
             return null;
         }
         
         const globalKeypointsCount = parseInt(globalKeypointsCountInput.value) || 0;
         if (globalKeypointsCount <= 0) {
-            alert('关键点数量必须大于0');
+            showAlert('关键点数量必须大于0', 'warning');
             return null;
         }
         
@@ -867,7 +867,7 @@ class OnlineAnnotation {
             if (className) {
                 // 检查实际输入的关键点数量是否与全局设定的数量一致
                 if (keypointsInputs.length !== globalKeypointsCount) {
-                    alert(`类别 "${className}" 设定的关键点数量为 ${globalKeypointsCount}，但实际输入了 ${keypointsInputs.length} 个关键点，请调整数量！`);
+                    showAlert(`类别 "${className}" 设定的关键点数量为 ${globalKeypointsCount}，但实际输入了 ${keypointsInputs.length} 个关键点，请调整数量！`, 'warning');
                     return null;
                 }
                 
@@ -878,7 +878,7 @@ class OnlineAnnotation {
                 keypointsInputs.forEach((kpInput, index) => {
                     const keypointName = kpInput.value.trim();
                     if (!keypointName) {
-                        alert(`类别 "${className}" 的第 ${index + 1} 个关键点不能为空！`);
+                        showAlert(`类别 "${className}" 的第 ${index + 1} 个关键点不能为空！`, 'info');
                         hasEmptyKeypoint = true;
                     }
                     keypoints.push(keypointName);
@@ -897,7 +897,7 @@ class OnlineAnnotation {
         }
         
         if (data.length === 0) {
-            alert('请至少添加一个类别和关键点配置');
+            showAlert('请至少添加一个类别和关键点配置', 'warning');
             return null;
         }
         
@@ -913,7 +913,7 @@ class OnlineAnnotation {
         const importOriginalAnnotations = document.getElementById('import-original-annotations').checked;
         
         if (!name) {
-            alert('请输入项目名称');
+            showAlert('请输入项目名称', 'warning');
             return;
         }
         
@@ -924,13 +924,13 @@ class OnlineAnnotation {
             // 关键点项目：验证全局关键点数量输入
             const globalKeypointsCountInput = document.getElementById('global-keypoints-count');
             if (!globalKeypointsCountInput) {
-                alert('关键点数量输入框未找到');
+                showAlert('关键点数量输入框未找到', 'info');
                 return;
             }
             
             const globalKeypointsCount = parseInt(globalKeypointsCountInput.value);
             if (isNaN(globalKeypointsCount) || globalKeypointsCount <= 0) {
-                alert('请输入有效的大于0的关键点数量');
+                showAlert('请输入有效的大于0的关键点数量', 'warning');
                 return;
             }
             
@@ -953,7 +953,7 @@ class OnlineAnnotation {
                     .filter(cls => cls);
                 
                 if (classes.length === 0) {
-                    alert('请至少输入一个类别');
+                    showAlert('请至少输入一个类别', 'warning');
                     return;
                 }
             }
@@ -963,7 +963,7 @@ class OnlineAnnotation {
         if (imageSource === 'upload') {
             const zipFile = document.getElementById('annotation-images-zip').files[0];
             if (!zipFile) {
-                alert('请选择图片ZIP文件');
+                showAlert('请选择图片ZIP文件', 'warning');
                 return;
             }
             this.createProjectWithImageUpload(name, description, projectType, classes, classKeypoints, zipFile, importOriginalAnnotations);
@@ -1047,14 +1047,14 @@ class OnlineAnnotation {
                             successMessage += `\n- 总标注数量: ${importResult.total_processed_annotations}`;
                         }
                     }
-                    alert(successMessage);
+                    showAlert(successMessage, 'info');
                 }, 1000);
             } else {
                 try {
                     const response = JSON.parse(xhr.responseText);
-                    alert('创建失败: ' + (response.detail || '未知错误'));
+                    showAlert('创建失败: ' + (response.detail || '未知错误'), 'danger');
                 } catch (e) {
-                    alert('创建失败: ' + xhr.statusText);
+                    showAlert('创建失败: ' + xhr.statusText, 'danger');
                 }
                 modalSubmit.disabled = false;
                 modalSubmit.textContent = '确定';
@@ -1063,7 +1063,7 @@ class OnlineAnnotation {
         };
         
         xhr.onerror = function() {
-            alert('上传失败，请检查网络连接');
+            showAlert('上传失败，请检查网络连接', 'danger');
             modalSubmit.disabled = false;
             modalSubmit.textContent = '确定';
             progressContainer.style.display = 'none';
@@ -1094,7 +1094,7 @@ class OnlineAnnotation {
         if (imageSource === 'dataset') {
             const datasetId = document.getElementById('annotation-dataset-id').value;
             if (!datasetId) {
-                alert('请选择数据集');
+                showAlert('请选择数据集', 'warning');
                 return;
             }
             requestData.dataset_id = datasetId;
@@ -1102,7 +1102,7 @@ class OnlineAnnotation {
         } else if (imageSource === 'directory') {
             const imageDirectory = document.getElementById('annotation-image-directory').value;
             if (!imageDirectory) {
-                alert('请选择图片目录');
+                showAlert('请选择图片目录', 'warning');
                 return;
             }
             requestData.image_directory = imageDirectory;
@@ -1147,11 +1147,11 @@ class OnlineAnnotation {
                     successMessage += `\n- 总标注数量: ${importResult.total_processed_annotations}`;
                 }
             }
-            alert(successMessage);
+            showAlert(successMessage, 'info');
         })
         .catch(error => {
             console.error('Error creating annotation project:', error);
-            alert('创建标注项目失败: ' + error.message);
+            showAlert('创建标注项目失败: ' + error.message, 'danger');
         });
     }
 
@@ -1204,8 +1204,8 @@ class OnlineAnnotation {
     }
 
     // 扫描项目图片
-    scanProjectImages(projectId) {
-        if (!confirm('确定要扫描项目图片吗？这将重新扫描图片目录并更新图片列表。')) {
+    async scanProjectImages(projectId) {
+        if (!await showConfirm('确定要扫描项目图片吗？这将重新扫描图片目录并更新图片列表。')) {
             return;
         }
         
@@ -1225,12 +1225,12 @@ class OnlineAnnotation {
             return response.json();
         })
         .then(data => {
-            alert(data.message || '图片扫描完成');
+            showAlert(data.message || '图片扫描完成', 'info');
             this.loadAnnotationProjects(); // 刷新项目列表
         })
         .catch(error => {
             console.error('Error scanning project images:', error);
-            alert('扫描项目图片失败: ' + error.message);
+            showAlert('扫描项目图片失败: ' + error.message, 'danger');
         });
     }
 
@@ -1288,20 +1288,20 @@ class OnlineAnnotation {
             }
         })
         .then(data => {
-            alert(data.message || '标注数据导出成功');
+            showAlert(data.message || '标注数据导出成功', 'success');
             if (data.export_path) {
                 console.log('Export path:', data.export_path);
             }
         })
         .catch(error => {
             console.error('Error exporting annotations:', error);
-            alert('导出标注数据失败: ' + error.message);
+            showAlert('导出标注数据失败: ' + error.message, 'danger');
         });
     }
 
     // 删除标注项目
-    deleteAnnotationProject(projectId) {
-        if (!confirm('确定要删除这个标注项目吗？这将删除所有相关的标注数据。')) {
+    async deleteAnnotationProject(projectId) {
+        if (!await showConfirm('确定要删除这个标注项目吗？这将删除所有相关的标注数据。')) {
             return;
         }
         
@@ -1315,12 +1315,12 @@ class OnlineAnnotation {
             return response.json();
         })
         .then(data => {
-            alert(data.message || '标注项目删除成功');
+            showAlert(data.message || '标注项目删除成功', 'success');
             this.loadAnnotationProjects(); // 刷新项目列表
         })
         .catch(error => {
             console.error('Error deleting annotation project:', error);
-            alert('删除标注项目失败: ' + error.message);
+            showAlert('删除标注项目失败: ' + error.message, 'danger');
         });
     }
 
@@ -1348,12 +1348,12 @@ class OnlineAnnotation {
             return response.json();
         })
         .then(data => {
-            alert(data.message || '导出为数据集成功');
+            showAlert(data.message || '导出为数据集成功', 'success');
             console.log('Dataset ID:', data.dataset_id);
         })
         .catch(error => {
             console.error('Error exporting to dataset:', error);
-            alert('导出为数据集失败: ' + error.message);
+            showAlert('导出为数据集失败: ' + error.message, 'danger');
         });
     }
 
@@ -1669,7 +1669,7 @@ class OnlineAnnotation {
         const isConsistent = selectedTypes.every(type => type === selectedTypes[0]);
         
         if (!isConsistent) {
-            alert('警告：所选项目类型不一致，合并项目必须是同一类型！');
+            showAlert('警告：所选项目类型不一致，合并项目必须是同一类型！', 'warning');
             // 类型不一致也禁用按钮
             if (modalSubmit) {
                 modalSubmit.disabled = true;
@@ -1776,13 +1776,13 @@ class OnlineAnnotation {
         const selectedCheckboxes = document.querySelectorAll('.project-checkbox:checked');
         
         if (selectedCheckboxes.length < 2) {
-            alert('请至少选择2个项目进行合并');
+            showAlert('请至少选择2个项目进行合并', 'warning');
             return;
         }
         
         const targetProjectName = document.getElementById('target-project-name').value.trim();
         if (!targetProjectName) {
-            alert('请输入新项目名称');
+            showAlert('请输入新项目名称', 'warning');
             return;
         }
         
@@ -1803,7 +1803,7 @@ class OnlineAnnotation {
         
         const isConsistent = selectedTypes.every(type => type === selectedTypes[0]);
         if (!isConsistent) {
-            alert('错误：所选项目类型不一致，无法合并！');
+            showAlert('错误：所选项目类型不一致，无法合并！', 'danger');
             return;
         }
         
@@ -1860,7 +1860,7 @@ class OnlineAnnotation {
                 message += '\n保留了原始项目。';
             }
             
-            alert(message);
+            showAlert(message, 'info');
             
             // 刷新项目列表
             this.loadAnnotationProjects();
@@ -1871,7 +1871,7 @@ class OnlineAnnotation {
         })
         .catch(error => {
             console.error('Error merging annotation projects:', error);
-            alert('合并标注项目失败: ' + error.message);
+            showAlert('合并标注项目失败: ' + error.message, 'danger');
             
             // 重新启用提交按钮
             modalSubmit.disabled = false;
@@ -1938,12 +1938,12 @@ class OnlineAnnotation {
         const importOriginalAnnotations = importOriginalAnnotationsCheckbox.checked;
         
         if (!zipFile) {
-            alert('请选择ZIP文件');
+            showAlert('请选择ZIP文件', 'warning');
             return;
         }
         
         if (!zipFile.name.toLowerCase().endsWith('.zip')) {
-            alert('请选择ZIP格式的文件');
+            showAlert('请选择ZIP格式的文件', 'warning');
             return;
         }
         
@@ -1980,7 +1980,7 @@ class OnlineAnnotation {
             if (xhr.status === 200) {
                 try {
                     const response = JSON.parse(xhr.responseText);
-                    alert(response.message || '项目数据扩充成功！');
+                    showAlert(response.message || '项目数据扩充成功！', 'success');
                     
                     // 关闭模态框
                     const modalElement = document.getElementById('mainModal');
@@ -1993,14 +1993,14 @@ class OnlineAnnotation {
                     onlineAnnotation.loadAnnotationProjects();
                 } catch (e) {
                     console.error('解析响应失败:', e);
-                    alert('扩充成功，但解析响应失败');
+                    showAlert('扩充成功，但解析响应失败', 'success');
                 }
             } else {
                 try {
                     const error = JSON.parse(xhr.responseText);
-                    alert('扩充失败: ' + (error.detail || '未知错误'));
+                    showAlert('扩充失败: ' + (error.detail || '未知错误'), 'danger');
                 } catch (e) {
-                    alert('扩充失败: ' + xhr.statusText);
+                    showAlert('扩充失败: ' + xhr.statusText, 'danger');
                 }
             }
         };
@@ -2012,7 +2012,7 @@ class OnlineAnnotation {
             modalSubmit.disabled = false;
             modalSubmit.textContent = '开始扩充';
             
-            alert('请求失败，请检查网络连接');
+            showAlert('请求失败，请检查网络连接', 'danger');
         };
         
         xhr.send(formData);

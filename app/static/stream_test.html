@@ -99,6 +99,7 @@
     </div>
 
     <script src="libs/bootstrap.bundle.min.js"></script>
+    <script src="js/alert-util.js"></script>
     <script>
         const API_URL = '/api';
         let previewInterval = null;
@@ -194,7 +195,7 @@
                     const startData = await startResponse.json();
 
                     if (startData.success) {
-                        alert('流媒体创建并启动成功！');
+                        showAlert('流媒体创建并启动成功！', 'success');
                         loadStreamsList();
                         document.getElementById('create-stream-form').reset();
                         document.getElementById('stream-test-result').innerHTML = '';
@@ -205,7 +206,7 @@
                     throw new Error(createData.message || '创建流媒体失败');
                 }
             } catch (error) {
-                alert('错误: ' + error.message);
+                showAlert('错误: ' + error.message, 'danger');
             }
         }
 
@@ -280,13 +281,13 @@
                 const data = await response.json();
 
                 if (data.success) {
-                    alert('流媒体启动成功！');
+                    showAlert('流媒体启动成功！', 'success');
                     loadStreamsList();
                 } else {
-                    alert('启动失败: ' + (data.message || '未知错误'));
+                    showAlert('启动失败: ' + (data.message || '未知错误'), 'danger');
                 }
             } catch (error) {
-                alert('启动失败: ' + error.message);
+                showAlert('启动失败: ' + error.message, 'danger');
             }
         }
 
@@ -300,13 +301,13 @@
                 const data = await response.json();
 
                 if (data.success) {
-                    alert('流媒体停止成功！');
+                    showAlert('流媒体停止成功！', 'success');
                     loadStreamsList();
                 } else {
-                    alert('停止失败: ' + (data.message || '未知错误'));
+                    showAlert('停止失败: ' + (data.message || '未知错误'), 'danger');
                 }
             } catch (error) {
-                alert('停止失败: ' + error.message);
+                showAlert('停止失败: ' + error.message, 'danger');
             }
         }
 
@@ -314,7 +315,7 @@
         function startPreview() {
             const streamId = document.getElementById('preview-stream-select').value;
             if (!streamId) {
-                alert('请选择一个流媒体');
+                showAlert('请选择一个流媒体', 'warning');
                 return;
             }
 

@@ -32,7 +32,7 @@ class ExportModelsManager {
             })
             .catch(error => {
                 console.error('Error fetching task info:', error);
-                alert('获取任务信息失败');
+                showAlert('获取任务信息失败', 'danger');
             });
     }
 
@@ -174,11 +174,11 @@ class ExportModelsManager {
     }
 
     // 上传模型到模型管理
-    uploadModelToModels(taskId, modelType) {
+    async uploadModelToModels(taskId, modelType) {
         const modelName = modelType === 'best' ? 'best.pt' : 'last.pt';
         
         // 显示确认对话框
-        if (!confirm(`确定要将${modelType === 'best' ? '最佳模型' : '最后模型'}上传到模型管理吗？`)) {
+        if (!await showConfirm(`确定要将${modelType === 'best' ? '最佳模型' : '最后模型'}上传到模型管理吗？`)) {
             return;
         }
 
