@@ -374,6 +374,7 @@ class DatasetManager {
             // 创建XMLHttpRequest对象以支持上传进度
             const xhr = new XMLHttpRequest();
             xhr.open('POST', `${API_URL}/datasets/`, true);
+            xhr.setRequestHeader('Authorization', getAuthToken());
 
             // 上传进度事件
             xhr.upload.onprogress = (e) => {
@@ -1162,6 +1163,7 @@ class DatasetManager {
             // 创建XMLHttpRequest对象以支持上传进度
             const xhr = new XMLHttpRequest();
             xhr.open('POST', `${API_URL}/datasets/convert-coco`, true);
+            xhr.setRequestHeader('Authorization', getAuthToken());
 
             // 上传进度事件
             xhr.upload.onprogress = (e) => {
@@ -1446,6 +1448,7 @@ class DatasetManager {
             // 创建XMLHttpRequest对象以支持上传进度
             const xhr = new XMLHttpRequest();
             xhr.open('POST', `${API_URL}/datasets/import-coco`, true);
+            xhr.setRequestHeader('Authorization', getAuthToken());
 
             // 上传进度事件
             xhr.upload.onprogress = (e) => {

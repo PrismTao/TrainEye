@@ -30,6 +30,33 @@ class CRUDBase(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
     ) -> List[ModelType]:
         return db.query(self.model).offset(skip).limit(limit).all()
 
+    def get_for_user(
+        self, db: Session, id: Any, user_id: int, user_role: str
+    ) -> Optional[ModelType]:
+        query = db.query(self.model).filter(self.model.id == id)
+        if user_role != "admin":
+            query = query.filter(self.model.owner_id == user_id)
+        return query.first()
+
+    def get_multi_for_user(
+        self, db: Session, *, user_id: int, user_role: str, skip: int = 0, limit: int = 100
+    ) -> List[ModelType]:
+        query = db.query(self.model)
+        if user_role != "admin":
+            query = query.filter(self.model.owner_id == user_id)
+        return query.offset(skip).limit(limit).all()
+
+    def create_for_user(
+        self, db: Session, *, obj_in: CreateSchemaType, user_id: int
+    ) -> ModelType:
+        obj_in_data = jsonable_encoder(obj_in)
+        obj_in_data['owner_id'] = user_id
+        db_obj = self.model(**obj_in_data)
+        db.add(db_obj)
+        db.commit()
+        db.refresh(db_obj)
+        return db_obj
+
     def get_multi_by_status(
         self, db: Session, *, status: Union[str, List[str]], skip: int = 0, limit: int = 100
     ) -> List[ModelType]:

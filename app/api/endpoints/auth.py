@@ -7,9 +7,12 @@ import uuid
 
 from app.api.deps import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
+    ALGORITHM,
+    SECRET_KEY,
     create_access_token,
     get_current_active_user,
     get_current_admin_user,
+    oauth2_scheme,
 )
 from app.crud.user import (
     authenticate_user,
@@ -23,7 +26,9 @@ from app.crud.user import (
 )
 from app.db.session import get_db
 from app.models.user import User, UserRole
+from app.models.revoked_token import RevokedToken
 from app.schemas.user import User, UserCreate, UserUpdate, Token
+from jose import jwt, JWTError
 from pydantic import BaseModel
 
 router = APIRouter()
@@ -56,7 +61,11 @@ async def login_for_access_token(
         data={"sub": user.username},
         expires_delta=access_token_expires
     )
-    return {"access_token": access_token, "token_type": "bearer"}
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "must_change_password": not user.is_password_changed
+    }
 
 @router.post("/validate-token")
 async def validate_token(
@@ -67,14 +76,21 @@ async def validate_token(
 
 @router.post("/logout")
 async def logout(
-    current_user: User = Depends(get_current_active_user)
+    current_user: User = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+    token: str = Depends(oauth2_scheme)
 ):
-    """用户退出登录
-    注意：由于JWT令牌是无状态的，此端点主要用于前端清除令牌
-    实际的令牌过期由JWT的expire时间控制
-    """
-    # 在实际应用中，你可能希望将令牌添加到黑名单中
-    # 这里仅返回成功信息
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        jti = payload.get("jti")
+        exp = payload.get("exp")
+        if jti:
+            expires_at = datetime.fromtimestamp(exp) if exp else None
+            revoked = RevokedToken(jti=jti, username=current_user.username, expires_at=expires_at)
+            db.add(revoked)
+            db.commit()
+    except JWTError:
+        pass
     return {"message": "Successfully logged out"}
 
 @router.post("/users", response_model=User)
@@ -128,6 +144,27 @@ async def update_current_user_password(
     updated_user = update_user(db=db, db_user=current_user, user=user_update)
     
     return {"message": "Password updated successfully"}
+
+@router.post("/change-password")
+async def change_password(
+    password_update: PasswordUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user)
+):
+    if not verify_password(password_update.current_password, current_user.password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Current password is incorrect"
+        )
+    user_update = UserUpdate(
+        username=current_user.username,
+        role=current_user.role,
+        password=password_update.new_password
+    )
+    update_user(db=db, db_user=current_user, user=user_update)
+    current_user.is_password_changed = True
+    db.commit()
+    return {"message": "Password changed successfully"}
 
 @router.get("/users", response_model=List[User])
 async def read_users(

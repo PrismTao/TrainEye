@@ -1000,6 +1000,7 @@ class OnlineAnnotation {
         
         const xhr = new XMLHttpRequest();
         xhr.open('POST', `${API_URL}/annotation/projects/upload`, true);
+        xhr.setRequestHeader('Authorization', getAuthToken());
         
         xhr.upload.onprogress = function(e) {
             if (e.lengthComputable) {
@@ -1958,6 +1959,7 @@ class OnlineAnnotation {
         
         const xhr = new XMLHttpRequest();
         xhr.open('POST', `${API_URL}/annotation/projects/${projectId}/expand-data`, true);
+        xhr.setRequestHeader('Authorization', getAuthToken());
         
         xhr.upload.onprogress = function(e) {
             if (e.lengthComputable) {

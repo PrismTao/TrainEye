@@ -9,6 +9,7 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "YOLOv8 Training Platform"
     API_V1_STR: str = "/api/v1"
     DEBUG: bool = False  # 全局DEBUG模式开关
+    SECRET_KEY: str = ""  # JWT签名密钥，必须从.env配置
 
     # Database
     POSTGRES_SERVER: str = "localhost"

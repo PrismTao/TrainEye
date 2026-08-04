@@ -9,7 +9,7 @@ from app.schemas.user import UserCreate
 from app.models.user import UserRole
 
 # 导入所有模型以确保它们被注册
-from app.models import Dataset, Model, TrainingTask, DetectionTask, AnnotationProject, ImageAnnotation, User
+from app.models import Dataset, Model, TrainingTask, DetectionTask, AnnotationProject, ImageAnnotation, User, RolePermission, AuditLog, RevokedToken
 
 logger = logging.getLogger(__name__)
 
@@ -357,6 +357,55 @@ def init_db():
                     """))
                     conn.commit()
                     logger.info("Added test_count column to datasets table")
+
+        # 检查并添加 owner_id 列到业务表
+        business_tables = ['datasets', 'models', 'training_tasks', 'detection_tasks', 'annotation_projects']
+        for table_name in business_tables:
+            if table_name in tables:
+                with engine.connect() as conn:
+                    result = conn.execute(text(f"""
+                        SELECT column_name
+                        FROM information_schema.columns
+                        WHERE table_name = '{table_name}' AND column_name = 'owner_id'
+                    """))
+                    column_exists = result.fetchone()
+                    if not column_exists:
+                        logger.info(f"Adding owner_id column to {table_name} table")
+                        conn.execute(text(f"""
+                            ALTER TABLE {table_name}
+                            ADD COLUMN owner_id INTEGER REFERENCES users(id)
+                        """))
+                        conn.commit()
+                        logger.info(f"Added owner_id column to {table_name} table")
+
+        # 存量数据迁移：将 owner_id 为 NULL 的数据归属给 admin 用户
+        for table_name in business_tables:
+            if table_name in tables:
+                with engine.connect() as conn:
+                    conn.execute(text(f"""
+                        UPDATE {table_name}
+                        SET owner_id = (SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1)
+                        WHERE owner_id IS NULL
+                    """))
+                    conn.commit()
+                    logger.info(f"Migrated NULL owner_id in {table_name} to admin user")
+
+        # 检查并添加 users 表的 is_password_changed 列（必须在 create_initial_admin 之前）
+        if 'users' in tables:
+            with engine.connect() as conn:
+                result = conn.execute(text("""
+                    SELECT column_name
+                    FROM information_schema.columns
+                    WHERE table_name = 'users' AND column_name = 'is_password_changed'
+                """))
+                column_exists = result.fetchone()
+                if not column_exists:
+                    conn.execute(text("""
+                        ALTER TABLE users
+                        ADD COLUMN is_password_changed BOOLEAN DEFAULT FALSE
+                    """))
+                    conn.commit()
+                    logger.info("Added is_password_changed column to users table")
 
         # 创建初始管理员用户
         create_initial_admin()

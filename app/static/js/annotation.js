@@ -703,7 +703,7 @@ class AnnotationTool {
         };
         
         // 使用API端点获取图片文件
-        img.src = `/api/annotation/projects/${this.projectId}/images/${this.currentImageData.id}/file`;
+        img.src = appendToken(`/api/annotation/projects/${this.projectId}/images/${this.currentImageData.id}/file`);
     }
 
     onMouseMove(e) {
@@ -1660,7 +1660,7 @@ class AnnotationTool {
         };
         
         // 使用API端点获取图片文件
-        img.src = `/api/annotation/projects/${this.projectId}/images/${this.currentImageData.id}/file`;
+        img.src = appendToken(`/api/annotation/projects/${this.projectId}/images/${this.currentImageData.id}/file`);
     }
     
     resizeCanvas() {

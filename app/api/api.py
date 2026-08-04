@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
-from app.api.deps import get_current_active_user
-from app.api.endpoints import auth, datasets, models, training, detection, opencv, video, tracking, streaming, annotation, settings, tools, sync_detection, monitoring, comparison, sam3
+from app.api.deps import get_current_active_user, get_current_admin_user
+from app.api.endpoints import auth, datasets, models, training, detection, opencv, video, tracking, streaming, annotation, settings, tools, sync_detection, monitoring, comparison, sam3, audit
 
 api_router = APIRouter()
 
@@ -24,3 +24,4 @@ api_router.include_router(settings.router, prefix="/settings", tags=["settings"]
 api_router.include_router(tools.router, prefix="/tools", tags=["tools"], dependencies=[Depends(get_current_active_user)])
 api_router.include_router(monitoring.router, prefix="/monitoring", tags=["monitoring"], dependencies=[Depends(get_current_active_user)])
 api_router.include_router(comparison.router, prefix="/comparison", tags=["comparison"], dependencies=[Depends(get_current_active_user)])
+api_router.include_router(audit.router, prefix="/audit-logs", tags=["audit-logs"], dependencies=[Depends(get_current_admin_user)])

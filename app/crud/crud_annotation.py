@@ -11,11 +11,17 @@ from app.schemas.annotation import (
 )
 
 class CRUDAnnotationProject(CRUDBase[AnnotationProject, AnnotationProjectCreate, AnnotationProjectUpdate]):
-    def get_by_name(self, db: Session, *, name: str) -> Optional[AnnotationProject]:
-        return db.query(AnnotationProject).filter(AnnotationProject.name == name).first()
+    def get_by_name(self, db: Session, *, name: str, user_id: Optional[int] = None, user_role: Optional[str] = None) -> Optional[AnnotationProject]:
+        query = db.query(AnnotationProject).filter(AnnotationProject.name == name)
+        if user_role != "admin" and user_id is not None:
+            query = query.filter(AnnotationProject.owner_id == user_id)
+        return query.first()
     
-    def get_by_dataset_id(self, db: Session, *, dataset_id: UUID) -> List[AnnotationProject]:
-        return db.query(AnnotationProject).filter(AnnotationProject.dataset_id == dataset_id).all()
+    def get_by_dataset_id(self, db: Session, *, dataset_id: UUID, user_id: Optional[int] = None, user_role: Optional[str] = None) -> List[AnnotationProject]:
+        query = db.query(AnnotationProject).filter(AnnotationProject.dataset_id == dataset_id)
+        if user_role != "admin" and user_id is not None:
+            query = query.filter(AnnotationProject.owner_id == user_id)
+        return query.all()
     
     def get_project_stats(self, db: Session, *, project_id: UUID) -> ProjectStats:
         """获取项目统计信息"""

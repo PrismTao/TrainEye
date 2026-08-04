@@ -340,6 +340,7 @@ class ModelManager {
         // 创建XMLHttpRequest对象以支持上传进度
         const xhr = new XMLHttpRequest();
         xhr.open('POST', `${API_URL}/models/`, true);
+        xhr.setRequestHeader('Authorization', getAuthToken());
 
         // 上传进度事件
         xhr.upload.onprogress = (e) => {

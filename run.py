@@ -35,6 +35,6 @@ if __name__ == "__main__":
 
         # Start server
         logger.info("Starting server...")
-        uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)
+        uvicorn.run("app.main:app", host="0.0.0.0", port=9000, reload=True)
     except Exception as e:
         logger.error(f"Error during startup: {e}", exc_info=True)
