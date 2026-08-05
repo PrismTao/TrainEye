@@ -127,6 +127,7 @@ class TrainingManager {
 
                 tasks.forEach(task => {
                     const row = document.createElement('tr');
+                    row.classList.add('text-center');
                     // 获取任务类型显示文本
                     const taskType = task.parameters && task.parameters.task_type ? task.parameters.task_type : 'detect';
                     const taskTypeText = this.getTaskTypeText(taskType);
@@ -1956,7 +1957,7 @@ class TrainingManager {
                     <div class="card mb-4">
                         <div class="card-header">基本信息</div>
                         <div class="card-body">
-                            <table class="table table-striped">
+                            <table class="table table-striped table-hover">
                                 <tr>
                                     <th>任务ID</th>
                                     <td>${task.id}</td>
@@ -1984,7 +1985,7 @@ class TrainingManager {
                         <div class="card mb-4">
                             <div class="card-header">训练参数</div>
                             <div class="card-body">
-                                <table class="table table-striped">
+                                <table class="table table-striped table-hover">
                     `;
 
                     for (const [key, value] of Object.entries(task.parameters)) {

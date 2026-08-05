@@ -378,6 +378,14 @@ class OpenCVTools {
                 // document.getElementById('opencv-loading-text').textContent = '正在准备数据增强...';
                 // document.getElementById('opencv-loading-details').textContent = '请稍候，正在准备数据集并启动增强任务';
 
+                const methods = [];
+                if (document.getElementById('cutmix-check')?.checked) methods.push('cutmix');
+                if (document.getElementById('mixup-check')?.checked) methods.push('mixup');
+                if (document.getElementById('mosaic-check')?.checked) methods.push('mosaic');
+                if (methods.length > 0) {
+                    formData.append('methods', methods.join(','));
+                }
+
                 // 发送请求
                 authenticatedFetch(`${API_URL}/opencv/augment-dataset`, {
                     method: 'POST',

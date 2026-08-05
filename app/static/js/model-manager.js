@@ -66,6 +66,8 @@ class ModelManager {
                         }
                     }
 
+                    row.classList.add('text-center');
+
                     row.innerHTML = `
                         <td>${displayName}</td>
                         <td>${model.description || '-'}</td>
@@ -74,7 +76,7 @@ class ModelManager {
                         <td>${this.getSourceText(model.source)}</td>
                         <td>${new Date(model.created_at).toLocaleString()}</td>
                         <td style="display: none;">${model.path}</td><!-- 路径列默认隐藏，可通过DEBUG模式开启显示 -->
-                        <td>
+                        <td style="text-align: center;">
                             <div class="btn-group" role="group">
                                 <button class="btn btn-sm btn-primary download-model-pt" data-id="${model.id}" title="下载PT格式模型">
                                     <i class="bi bi-download"></i> PT
@@ -121,24 +123,44 @@ class ModelManager {
                     });
                 });
 
-                // 绑定ONNX模型下载按钮事件
                 document.querySelectorAll('.download-model-onnx').forEach(button => {
-                    button.addEventListener('click', (e) => {
-                        const modelId = e.target.getAttribute('data-id');
+                    button.addEventListener('click', async (e) => {
+                        const modelId = e.currentTarget.getAttribute('data-id');
                         const downloadUrl = `${API_URL}/models/${modelId}/download/onnx`;
-                        console.log('ONNX模型下载URL:', downloadUrl);
-                        // 显示加载指示器
-                        e.target.innerHTML = '<i class="bi bi-arrow-clockwise spinner-border spinner-border-sm"></i> 转换中...';
-                        e.target.disabled = true;
-                        
-                        // 开始下载
-                        window.location.href = downloadUrl;
-                        
-                        // 设置一个超时，恢复按钮状态（即使下载中断）
-                        setTimeout(() => {
-                            e.target.innerHTML = '<i class="bi bi-exchange"></i> ONNX';
-                            e.target.disabled = false;
-                        }, 30000); // 30秒超时
+
+                        e.currentTarget.innerHTML = '<i class="bi bi-arrow-clockwise spinner-border spinner-border-sm"></i> 转换中...';
+                        e.currentTarget.disabled = true;
+
+                        try {
+                            const response = await authenticatedFetch(downloadUrl);
+                            if (!response.ok) throw new Error('ONNX转换失败');
+
+                            const originalSize = response.headers.get('X-Original-Size-MB');
+                            const slimmedSize = response.headers.get('X-Slimmed-Size-MB');
+                            const reduction = response.headers.get('X-Reduction-Percent');
+
+                            const blob = await response.blob();
+                            const url = window.URL.createObjectURL(blob);
+                            const a = document.createElement('a');
+                            a.href = url;
+                            a.download = `model_${modelId}.onnx`;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            window.URL.revokeObjectURL(url);
+
+                            if (originalSize && slimmedSize) {
+                                showAlert(`ONNX导出成功！原始: ${originalSize}MB → 优化后: ${slimmedSize}MB (减少${reduction}%)`, 'success');
+                            } else {
+                                showAlert('ONNX导出成功！', 'success');
+                            }
+                        } catch (error) {
+                            console.error('Error:', error);
+                            showAlert('ONNX转换失败：' + error.message, 'danger');
+                        } finally {
+                            e.currentTarget.innerHTML = '<i class="bi bi-exchange"></i> ONNX';
+                            e.currentTarget.disabled = false;
+                        }
                     });
                 });
 
@@ -1282,7 +1304,7 @@ class ModelManager {
                                     </div>
                                     <div class="card-body">
                                         <div class="row">
-                                            <div class="col-md-6">
+                                            <div class="col-md-4">
                                                 <div class="card bg-light">
                                                     <div class="card-body text-center">
                                                         <h5 class="card-title">总参数量</h5>
@@ -1290,11 +1312,19 @@ class ModelManager {
                                                     </div>
                                                 </div>
                                             </div>
-                                            <div class="col-md-6">
+                                            <div class="col-md-4">
                                                 <div class="card bg-light">
                                                     <div class="card-body text-center">
                                                         <h5 class="card-title">预估内存</h5>
                                                         <p class="card-text display-6">${(data.analysis.memory_usage?.estimated_memory_mb || 0).toFixed(2)} MB</p>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <div class="card bg-light">
+                                                    <div class="card-body text-center">
+                                                        <h5 class="card-title">FLOPs</h5>
+                                                        <p class="card-text display-6">${(data.analysis.flops || 0).toLocaleString()}</p>
                                                     </div>
                                                 </div>
                                             </div>
@@ -1308,7 +1338,7 @@ class ModelManager {
                                     </div>
                                     <div class="card-body">
                                         <div class="table-responsive">
-                                            <table class="table table-striped">
+                                            <table class="table table-striped table-hover">
                                                 <thead>
                                                     <tr>
                                                         <th>层名称</th>
@@ -1331,14 +1361,13 @@ class ModelManager {
                                     </div>
                                     <div class="card-body">
                                         <div class="table-responsive">
-                                            <table class="table table-striped">
-                                                <thead>
-                                                    <tr>
-                                                        <th>层名称</th>
-                                                        <th>层类型</th>
-                                                        <th>参数量</th>
-                                                    </tr>
-                                                </thead>
+                                            <table class="table table-striped table-hover">
+                                                    <thead>
+                                                        <tr>
+                                                            <th>层名称</th>
+                                                            <th>FLOPs</th>
+                                                        </tr>
+                                                    </thead>
                                                 <tbody id="bottleneck-layers-body">
                                                     ${this.renderBottleneckLayers(data.analysis.bottleneck_layers)}
                                                 </tbody>
@@ -1393,7 +1422,7 @@ class ModelManager {
     // 渲染瓶颈层表格
     renderBottleneckLayers(bottleneckLayers) {
         if (!bottleneckLayers || bottleneckLayers.length === 0) {
-            return '<tr><td colspan="3" class="text-center">暂无瓶颈层</td></tr>';
+            return '<tr><td colspan="2" class="text-center">暂无瓶颈层</td></tr>';
         }
         
         let html = '';
@@ -1401,8 +1430,7 @@ class ModelManager {
             html += `
             <tr>
                 <td>${item.name}</td>
-                <td>${item.type}</td>
-                <td>${item.params.toLocaleString()}</td>
+                <td>${(item.flops || 0).toLocaleString()}</td>
             </tr>`;
         });
         

@@ -130,7 +130,7 @@ class DatasetManager {
                     console.log(`Dataset ${dataset.name} counts:`, { trainCount, valCount, testCount });
 
                     const row = document.createElement('tr');
-
+                    row.classList.add('text-center');
                     // 检查是否为外部数据集和验证状态
                     const isExternal = dataset.is_external === true;
                     const isValidated = dataset.valid_structure === true;

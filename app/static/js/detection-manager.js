@@ -540,7 +540,7 @@ class DetectionManager {
                                 <img src="${result.image_url}" alt="检测结果" class="img-fluid">
                             </div>
                             <div class="table-responsive">
-                                <table class="table table-striped">
+                                <table class="table table-striped table-hover">
                                     <thead>${headerHtml}</thead>
                                     <tbody>`;
 
@@ -691,7 +691,7 @@ class DetectionManager {
                         <img src="${result.image_url}" alt="检测结果" class="img-fluid">
                     </div>
                     <div class="table-responsive">
-                        <table class="table table-striped">
+                        <table class="table table-striped table-hover">
                             <thead>
                                 <tr>
                                     <th>类别</th>

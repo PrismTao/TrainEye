@@ -217,6 +217,7 @@ async def augment_dataset(
     dataset_path: str = Form(...),
     augmentation_options: str = Form("{}"),
     multiplier: int = Form(2),
+    methods: str = Form(""),
     db: Session = Depends(get_db)
 ):
     """
@@ -238,6 +239,7 @@ async def augment_dataset(
     try:
         # 解析增强选项
         augmentation_options_dict = json.loads(augmentation_options)
+        methods_list = [m.strip() for m in methods.split(",") if m.strip()] if methods else []
 
         # 验证数据集路径
         dataset_dir = Path(dataset_path)
@@ -256,7 +258,8 @@ async def augment_dataset(
                     str(dataset_dir),
                     str(output_dir),
                     augmentation_options_dict,
-                    multiplier
+                    multiplier,
+                    augmentation_methods=methods_list if methods_list else None
                 )
 
                 # 保存统计信息

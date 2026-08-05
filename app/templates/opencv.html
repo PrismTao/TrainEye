@@ -194,8 +194,24 @@
                                         <input class="form-check-input" type="checkbox" id="perspective-check">
                                         <label class="form-check-label" for="perspective-check">透视变换</label>
                                     </div>
+
+                                    <hr class="my-2">
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="cutmix-check">
+                                        <label class="form-check-label" for="cutmix-check">CutMix (混合切割)</label>
+                                    </div>
+
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="mixup-check">
+                                        <label class="form-check-label" for="mixup-check">MixUp (图像混合)</label>
+                                    </div>
+
+                                    <div class="form-check">
+                                        <input class="form-check-input" type="checkbox" id="mosaic-check">
+                                        <label class="form-check-label" for="mosaic-check">Mosaic (马赛克拼接)</label>
+                                    </div>
                                 </div>
-                                
+
                                 <button type="submit" class="btn btn-primary">开始增强</button>
                             </form>
                             
@@ -490,7 +506,15 @@
             formData.append('dataset_path', datasetPath);
             formData.append('augmentation_options', JSON.stringify(augmentationOptions));
             formData.append('multiplier', document.getElementById('multiplier').value);
-            
+
+            const methods = [];
+            if (document.getElementById('cutmix-check')?.checked) methods.push('cutmix');
+            if (document.getElementById('mixup-check')?.checked) methods.push('mixup');
+            if (document.getElementById('mosaic-check')?.checked) methods.push('mosaic');
+            if (methods.length > 0) {
+                formData.append('methods', methods.join(','));
+            }
+
             // 发送请求
             fetch('/api/opencv/augment-dataset', {
                 method: 'POST',

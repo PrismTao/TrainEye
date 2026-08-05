@@ -122,6 +122,7 @@ class UserManager {
                 
                 users.forEach(user => {
                     const row = document.createElement('tr');
+                    row.classList.add('text-center');
                     const isCurrentUser = currentUser && user.id === currentUser.id;
                     
                     // 确保用户ID是字符串格式，以兼容UUID

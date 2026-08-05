@@ -61,7 +61,7 @@ class OnlineAnnotation {
 
                 projects.forEach(project => {
                     const row = document.createElement('tr');
-                    
+                    row.classList.add('text-center');
                     // 获取项目统计信息
                     // 确保API_URL已定义
                     if (typeof API_URL === 'undefined') {
@@ -105,7 +105,7 @@ class OnlineAnnotation {
                                 </td>
                                 <td><span class="badge ${this.getStatusBadgeClass(project.status)}">${this.getStatusText(project.status)}</span></td>
                                 <td>
-                                    <div class="btn-list">
+                                    <div>
                                         <a href="/static/annotation.html?project_id=${project.id}" target="_blank" class="btn btn-sm btn-primary">开始标注</a>
                                         <button class="btn btn-sm btn-outline-primary" onclick="onlineAnnotation.scanProjectImages('${project.id}')">扫描图片</button>
                                         <button class="btn btn-sm btn-outline-primary" onclick="onlineAnnotation.exportAnnotations('${project.id}')">导出标注</button>

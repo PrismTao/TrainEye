@@ -626,7 +626,8 @@ class OpenCVService:
         dataset_dir: str,
         output_dir: str,
         augmentation_options: Dict[str, Any],
-        multiplier: int = 2
+        multiplier: int = 2,
+        augmentation_methods: List[str] = None
     ) -> Dict[str, Any]:
         """
         增强数据集，并自动处理标注文件
@@ -642,10 +643,13 @@ class OpenCVService:
                     "brightness_contrast": {"brightness": [-20, 20], "contrast": [0.8, 1.2]}
                 }
             multiplier: 数据集扩增倍数
+            augmentation_methods: 高级增强方法列表，支持 cutmix/mixup/mosaic
 
         Returns:
             Dict[str, Any]: 增强结果统计
         """
+        import random
+
         # 确保输出目录存在
         os.makedirs(output_dir, exist_ok=True)
 
@@ -831,6 +835,85 @@ class OpenCVService:
 
                     augmented_count += 1
                     stats["augmentations_applied"]["perspective"] = stats["augmentations_applied"].get("perspective", 0) + 1
+
+                # CutMix 增强
+                if augmentation_methods and "cutmix" in augmentation_methods and augmented_count < multiplier - 1 and len(image_paths) >= 2:
+                    other_paths = [p for p in image_paths if p != image_path]
+                    if other_paths:
+                        other_path = random.choice(other_paths)
+                        img2 = cls.read_image(other_path)
+                        other_label_path = other_path.replace('images', 'labels').rsplit('.', 1)[0] + '.txt'
+                        labels2 = cls.load_yolo_labels(other_label_path)
+                        mixed = cls.apply_cutmix(img, img2, alpha=0.5)
+                        cutmix_path = os.path.join(
+                            os.path.dirname(output_path),
+                            f"cutmix_{os.path.basename(output_path)}"
+                        )
+                        cls.save_image(mixed, cutmix_path)
+                        all_labels = labels + labels2
+                        if all_labels:
+                            cutmix_label_path = cutmix_path.replace('images', 'labels').rsplit('.', 1)[0] + '.txt'
+                            cls.save_yolo_labels(cutmix_label_path, all_labels)
+                            stats["labels_processed"] += 1
+                        augmented_count += 1
+                        stats["augmentations_applied"]["cutmix"] = stats["augmentations_applied"].get("cutmix", 0) + 1
+
+                # MixUp 增强
+                if augmentation_methods and "mixup" in augmentation_methods and augmented_count < multiplier - 1 and len(image_paths) >= 2:
+                    other_paths = [p for p in image_paths if p != image_path]
+                    if other_paths:
+                        other_path = random.choice(other_paths)
+                        img2 = cls.read_image(other_path)
+                        other_label_path = other_path.replace('images', 'labels').rsplit('.', 1)[0] + '.txt'
+                        labels2 = cls.load_yolo_labels(other_label_path)
+                        mixed = cls.apply_mixup(img, img2, alpha=0.5)
+                        mixup_path = os.path.join(
+                            os.path.dirname(output_path),
+                            f"mixup_{os.path.basename(output_path)}"
+                        )
+                        cls.save_image(mixed, mixup_path)
+                        all_labels = labels + labels2
+                        if all_labels:
+                            mixup_label_path = mixup_path.replace('images', 'labels').rsplit('.', 1)[0] + '.txt'
+                            cls.save_yolo_labels(mixup_label_path, all_labels)
+                            stats["labels_processed"] += 1
+                        augmented_count += 1
+                        stats["augmentations_applied"]["mixup"] = stats["augmentations_applied"].get("mixup", 0) + 1
+
+                # Mosaic 增强
+                if augmentation_methods and "mosaic" in augmentation_methods and augmented_count < multiplier - 1 and len(image_paths) >= 4:
+                    other_paths = [p for p in image_paths if p != image_path]
+                    if len(other_paths) >= 3:
+                        selected = random.sample(other_paths, 3)
+                        all_imgs = [img] + [cls.read_image(p) for p in selected]
+                        mosaic_result = cls.apply_mosaic(all_imgs)
+                        mosaic_path = os.path.join(
+                            os.path.dirname(output_path),
+                            f"mosaic_{os.path.basename(output_path)}"
+                        )
+                        cls.save_image(mosaic_result, mosaic_path)
+
+                        # 标签变换：四图标签缩放到1/2并放到四个象限
+                        all_mosaic_labels = []
+                        positions = [(0.0, 0.0), (0.5, 0.0), (0.0, 0.5), (0.5, 0.5)]
+                        for idx, sel_path in enumerate([image_path] + selected):
+                            sel_label_path = sel_path.replace('images', 'labels').rsplit('.', 1)[0] + '.txt'
+                            sel_labels = cls.load_yolo_labels(sel_label_path)
+                            offset_x, offset_y = positions[idx]
+                            for label in sel_labels:
+                                all_mosaic_labels.append([
+                                    label[0],
+                                    label[1] / 2 + offset_x,
+                                    label[2] / 2 + offset_y,
+                                    label[3] / 2,
+                                    label[4] / 2,
+                                ])
+                        if all_mosaic_labels:
+                            mosaic_label_path = mosaic_path.replace('images', 'labels').rsplit('.', 1)[0] + '.txt'
+                            cls.save_yolo_labels(mosaic_label_path, all_mosaic_labels)
+                            stats["labels_processed"] += 1
+                        augmented_count += 1
+                        stats["augmentations_applied"]["mosaic"] = stats["augmentations_applied"].get("mosaic", 0) + 1
 
                 stats["augmented_images"] += augmented_count
                 stats["total_images"] += augmented_count

@@ -302,14 +302,42 @@ async def download_model_onnx(model_id: str, db: Session = Depends(get_db)):
                     logger.info(f"手动找到ONNX文件: {onnx_path}")
                 
                 logger.info(f"ONNX模型导出成功: {onnx_path}")
-                logger.info(f"文件大小: {os.path.getsize(onnx_path)} bytes")
-                
-                # 提供下载响应
-                return FileResponse(
+
+                # onnxslim 优化
+                original_size = os.path.getsize(onnx_path)
+                original_size_mb = round(original_size / (1024 * 1024), 4)
+                reduction_percent = 0.0
+                slimmed_size_mb = original_size_mb
+
+                try:
+                    import onnx
+                    import onnxslim
+
+                    onnx_model = onnx.load(onnx_path)
+                    slimmed_model = onnxslim.optimize(onnx_model)
+                    onnx.save(slimmed_model, onnx_path)
+
+                    slimmed_size = os.path.getsize(onnx_path)
+                    slimmed_size_mb = round(slimmed_size / (1024 * 1024), 4)
+                    reduction_percent = round(
+                        (original_size - slimmed_size) / original_size * 100, 2
+                    ) if original_size > 0 else 0.0
+
+                    logger.info(f"onnxslim 优化: {original_size_mb}MB -> {slimmed_size_mb}MB ({reduction_percent}%)")
+                except ImportError:
+                    logger.warning("onnxslim 未安装，跳过优化")
+                except Exception as e:
+                    logger.warning(f"onnxslim 优化失败: {str(e)}")
+
+                response = FileResponse(
                     path=onnx_path,
                     filename=f"{db_model.name}.onnx",
                     media_type="application/octet-stream"
                 )
+                response.headers["X-Original-Size-MB"] = str(original_size_mb)
+                response.headers["X-Slimmed-Size-MB"] = str(slimmed_size_mb)
+                response.headers["X-Reduction-Percent"] = str(reduction_percent)
+                return response
                 
             except Exception as e:
                 logger.error(f"ONNX导出过程中发生错误: {str(e)}")
@@ -1321,22 +1349,63 @@ def analyze_model(
             "analysis": {}
         }
         
-        # 计算参数分布
-        if request.include_flops:
-            analysis_result["analysis"]["param_distribution"] = calculate_param_distribution(analyze_model_structure(torch_model)["modules"])
-        
+        # 参数分布
+        structure_info = analyze_model_structure(torch_model)
+        analysis_result["analysis"]["param_distribution"] = calculate_param_distribution(structure_info["modules"])
+
+        # FLOPs + 瓶颈层分析
+        if request.include_flops or request.include_bottleneck:
+            try:
+                import thop
+                dummy_input = torch.randn(1, 3, 640, 640)
+                with torch.no_grad():
+                    macs, params, layer_info = thop.profile(
+                        torch_model, inputs=(dummy_input,),
+                        ret_layer_info=True, verbose=False
+                    )
+
+                if request.include_flops:
+                    flops = macs * 2
+                    analysis_result["analysis"]["flops"] = {
+                        "total_flops": int(flops),
+                        "total_flops_gflops": round(flops / 1e9, 4),
+                        "total_macs": int(macs),
+                        "total_macs_gmacs": round(macs / 1e9, 4)
+                    }
+
+                if request.include_bottleneck:
+                    sorted_layers = sorted(
+                        layer_info.items(),
+                        key=lambda x: x[1][0] if isinstance(x[1], tuple) and len(x[1]) >= 1 else 0,
+                        reverse=True
+                    )[:3]
+                    analysis_result["analysis"]["bottleneck_layers"] = [
+                        {"name": name, "flops": int(info[0] * 2) if isinstance(info, tuple) and len(info) >= 1 else 0}
+                        for name, info in sorted_layers
+                    ]
+            except ImportError:
+                if request.include_flops:
+                    analysis_result["analysis"]["flops"] = {"error": "thop 未安装，请运行 pip install thop"}
+                if request.include_bottleneck:
+                    analysis_result["analysis"]["bottleneck_layers"] = {"error": "thop 未安装"}
+            except Exception as e:
+                if request.include_flops:
+                    analysis_result["analysis"]["flops"] = {"error": f"FLOPs 计算失败: {str(e)}"}
+                if request.include_bottleneck:
+                    analysis_result["analysis"]["bottleneck_layers"] = {"error": f"瓶颈层分析失败: {str(e)}"}
+
         # 内存使用分析
         if request.include_memory:
             total_params = sum(p.numel() for p in torch_model.parameters())
             analysis_result["analysis"]["memory_usage"] = {
                 "total_params": total_params,
-                "estimated_memory_mb": total_params * 4 / (1024 ** 2)  # 4字节/参数
+                "estimated_memory_mb": total_params * 4 / (1024 ** 2)
             }
-        
+
         # 硬件特定分析
         if request.hardware_target != "auto":
             analysis_result["analysis"]["hardware_target"] = request.hardware_target
-        
+
         return analysis_result
         
     except Exception as e:

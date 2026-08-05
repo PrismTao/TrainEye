@@ -66,6 +66,9 @@ sympy>=1.13.0
 # 剪枝
 torch-pruning>=1.6.1
 
+# 模型分析
+thop>=0.1.1
+
 # Authentication
 passlib[bcrypt]>=1.7.4
 python-jose[cryptography]>=3.3.0
