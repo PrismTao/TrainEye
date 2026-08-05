@@ -1,4 +1,20 @@
 /* 全局字体 */
+/* 页面不滚动，滚动交给内容区域 */
+html, body {
+    height: 100%;
+    overflow: hidden;
+}
+
+.page {
+    height: 100vh;
+    overflow: hidden;
+}
+
+/* 内容区域内部滚动，滚动条不影响 header 和 aside */
+.page-wrapper {
+    overflow-y: auto;
+}
+
 body {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
 }

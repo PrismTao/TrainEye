@@ -1,4 +1,4 @@
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.orm import Session
 
@@ -8,27 +8,60 @@ from app.services import detection_service
 
 router = APIRouter()
 
+
+def _parse_classes(classes_str: Optional[str]) -> Optional[List[int]]:
+    if not classes_str or not classes_str.strip():
+        return None
+    try:
+        return [int(c.strip()) for c in classes_str.split(",") if c.strip()]
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"无效的类别参数: {classes_str}。请使用逗号分隔的整数，如 0,1,2",
+        )
+
+
 @router.post("/", response_model=DetectionTask)
 async def create_detection_task(
     model_id: str = Form(...),
     file: UploadFile = File(...),
     conf_thres: float = Form(0.25),
     iou_thres: float = Form(0.45),
-    db: Session = Depends(get_db)
+    classes: Optional[str] = Form(None),
+    algorithms: Optional[str] = Form(None),
+    algorithm_params: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
 ):
-    """
-    Create a new detection task
-    """
     parameters = {
         "conf_thres": conf_thres,
-        "iou_thres": iou_thres
+        "iou_thres": iou_thres,
     }
+
+    parsed_classes = _parse_classes(classes)
+
+    parsed_algorithm_params = None
+    if algorithm_params:
+        try:
+            import json as _json
+            parsed_algorithm_params = _json.loads(algorithm_params)
+        except (ValueError, TypeError):
+            raise HTTPException(
+                status_code=400,
+                detail=f"无效的算法参数 JSON: {algorithm_params}",
+            )
+
+    parsed_algorithms = None
+    if algorithms:
+        parsed_algorithms = [a.strip() for a in algorithms.split(",") if a.strip()]
 
     return await detection_service.create_detection_task(
         db=db,
         model_id=model_id,
         file=file,
-        parameters=parameters
+        parameters=parameters,
+        classes=parsed_classes,
+        algorithms=parsed_algorithms,
+        algorithm_params=parsed_algorithm_params,
     )
 
 @router.get("/", response_model=List[DetectionTask])

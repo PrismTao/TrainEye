@@ -276,6 +276,65 @@ class OpenCVTools {
             });
         }
 
+        // 2. 图像分析表单
+        const analyzeForm = document.getElementById('analyze-form');
+        if (analyzeForm) {
+            analyzeForm.addEventListener('submit', (event) => {
+                event.preventDefault();
+
+                const imageFile = document.getElementById('analyze-image-upload').files[0];
+                if (!imageFile) {
+                    showAlert('请选择图像文件', 'warning');
+                    return;
+                }
+
+                const formData = new FormData();
+                formData.append('image', imageFile);
+
+                const analyzedImage = document.getElementById('analyzed-image');
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    analyzedImage.src = e.target.result;
+                };
+                reader.readAsDataURL(imageFile);
+
+                authenticatedFetch(`${API_URL}/opencv/analyze-image`, {
+                    method: 'POST',
+                    body: formData
+                })
+                .then(response => {
+                    if (!response.ok) {
+                        return response.json().then(err => { throw new Error(err.detail || '分析图像失败'); });
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    document.getElementById('blur-status').textContent = data.blur.is_blurry ? '模糊' : '清晰';
+                    document.getElementById('blur-score').textContent = data.blur.score.toFixed(2);
+                    document.getElementById('overexposed-status').textContent = data.exposure.is_overexposed ? '是' : '否';
+                    document.getElementById('underexposed-status').textContent = data.exposure.is_underexposed ? '是' : '否';
+
+                    const recList = document.getElementById('recommendation-list');
+                    recList.innerHTML = '';
+                    const recommendations = (data.recommendations || []).filter(r => r !== null);
+                    if (recommendations.length > 0) {
+                        recommendations.forEach(rec => {
+                            const li = document.createElement('li');
+                            li.textContent = rec;
+                            recList.appendChild(li);
+                        });
+                    } else {
+                        recList.innerHTML = '<li>图像质量良好，无需特别处理</li>';
+                    }
+
+                    document.getElementById('analyze-result').style.display = 'block';
+                })
+                .catch(error => {
+                    showAlert('错误: ' + error.message, 'danger');
+                });
+            });
+        }
+
         // 5. 数据增强表单
         const augmentForm = document.getElementById('augment-form');
         if (augmentForm) {

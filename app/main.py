@@ -3,7 +3,7 @@ import threading
 from fastapi import FastAPI, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import OAuth2PasswordBearer
 
@@ -210,6 +210,10 @@ async def get_css(file_path: str):
 async def get_js(file_path: str):
     logger.info(f"Accessing JS file: {file_path}")
     return RedirectResponse(url=f"/static/js/{file_path}")
+
+@app.get("/favicon.ico", include_in_schema=False)
+async def get_favicon():
+    return FileResponse("app/static/favicon.ico")
 
 @app.get("/", response_class=HTMLResponse)
 async def root(request: Request):

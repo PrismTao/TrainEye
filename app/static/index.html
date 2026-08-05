@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>YOLO训练平台</title>
+    <link rel="icon" href="/static/favicon.ico" type="image/x-icon">
     <script>
         // 防闪烁：在CSS加载前从localStorage恢复主题
         (function(){var t=localStorage.getItem('tblr-theme')||'light';document.documentElement.setAttribute('data-bs-theme',t);})();
@@ -20,7 +21,7 @@
         <!-- 侧边栏导航 -->
         <aside class="navbar navbar-vertical navbar-expand-sm" data-bs-theme="dark">
             <div class="container-xl">
-                <a class="navbar-brand navbar-brand-autodark" href="#">YOLO训练平台</a>
+                <img src="static/images/logo.png"/>
                 <div class="collapse navbar-collapse" id="sidebar-menu">
                     <ul class="navbar-nav pt-lg-3">
                         <li class="nav-item">
@@ -454,8 +455,8 @@
                         </select>
                     </div>
                     <div class="mb-3">
-                        <label for="detection-file" class="form-label">上传图片</label>
-                        <input class="form-control" type="file" id="detection-file" accept="image/*" required>
+                        <label for="detection-file" class="form-label">上传图片/视频</label>
+                        <input class="form-control" type="file" id="detection-file" accept="image/*,video/*" required>
                     </div>
                     <div class="row mb-3">
                         <div class="col">
@@ -468,6 +469,31 @@
                             <input type="range" class="form-range" min="0.1" max="1.0" step="0.05" value="0.45" id="iou-threshold">
                             <div class="text-center"><span id="iou-value">0.45</span></div>
                         </div>
+                    </div>
+                    <div class="mb-3" id="detection-classes-container" style="display: none;">
+                        <label class="form-label">类别过滤 (可选 - 不选则全部检测)</label>
+                        <div id="detection-classes-list" class="detection-classes-checkboxes border rounded p-2" style="max-height: 150px; overflow-y: auto;">
+                            <p class="text-muted small mb-0">请先选择模型</p>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">算法选择 (可选 - 可多选，按勾选顺序执行)</label>
+                        <div id="algorithm-list" class="border rounded p-2" style="max-height: 150px; overflow-y: auto;">
+                            <p class="text-muted small mb-0">加载算法中...</p>
+                        </div>
+                        <small class="text-muted">提示: 先选 tracking 再选 counting，追踪 ID 会传递给计数算法</small>
+                    </div>
+                    <div class="mb-3" id="counting-params" style="display: none;">
+                        <label for="counting-line" class="form-label">越线计数 (JSON格式)</label>
+                        <input class="form-control mb-2" type="text" id="counting-line" placeholder="例如: [[100,200],[500,200]]">
+                        <label for="counting-zone" class="form-label">区域计数 (JSON格式)</label>
+                        <input class="form-control mb-2" type="text" id="counting-zone" placeholder="例如: [[100,100],[300,100],[300,300],[100,300]]">
+                    </div>
+                    <div class="mb-3" id="tracking-params" style="display: none;">
+                        <label for="target-class-id" class="form-label">追踪目标类别</label>
+                        <select class="form-select" id="target-class-id">
+                            <option value="">不指定 (追踪所有类别)</option>
+                        </select>
                     </div>
                     <button type="submit" class="btn btn-primary">开始检测</button>
                 </form>
@@ -1049,9 +1075,9 @@
 
                         <div class="mt-4" id="augment-result" style="display: none;">
                             <div class="alert alert-info">
-                                <h5>增强任务已启动</h5>
-                                <p>任务 ID: <span id="augmentation-id"></span></p>
-                                <p>输出目录: <span id="output-dir"></span></p>
+                                <h5 style="width:250px;">增强任务已启动</h5>
+                                <p style="width:500px;">任务 ID: <span id="augmentation-id"></span></p>
+                                <p style="width:500px;">输出目录: <span id="output-dir"></span></p>
                                 <div class="progress mt-2">
                                     <div id="augment-progress" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
                                 </div>

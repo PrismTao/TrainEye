@@ -170,3 +170,52 @@ class TrackingService:
 
 # 创建服务实例
 tracking_service = TrackingService()
+
+
+# === 算法注册表集成 ===
+# 以下为 AlgorithmBase 适配层，不修改上方现有追踪算法代码
+from app.services.algorithm_registry import AlgorithmBase, algorithm_registry
+
+
+class TrackingAlgorithm(AlgorithmBase):
+    """
+    追踪算法包装 - 将 EnhancedAttentionTracker 适配为 AlgorithmBase
+
+    通过委托 tracking_service 单例复用现有的输入校验、模式切换与错误处理逻辑。
+    """
+
+    name = "tracking"
+
+    def __init__(self) -> None:
+        self._service = tracking_service
+
+    def process(
+        self,
+        frame: np.ndarray,
+        detections: List[Dict[str, Any]],
+        **kwargs: Any,
+    ) -> List[Dict[str, Any]]:
+        """
+        处理单帧 - 委托给 tracking_service.track_frame
+
+        支持的 kwargs:
+            target_class_id: 要追踪的目标类别ID
+            enable_tracking: 是否启用追踪特定类别
+            cancel_tracking: 是否取消追踪
+        """
+        target_class_id = kwargs.get("target_class_id")
+        cancel_tracking = kwargs.get("cancel_tracking", False)
+        enable_tracking = target_class_id is not None
+        return self._service.track_frame(
+            frame=frame,
+            detections=detections,
+            target_class_id=target_class_id,
+            enable_tracking=enable_tracking,
+            cancel_tracking=cancel_tracking,
+        )
+
+    def reset(self) -> None:
+        self._service.reset_tracker()
+
+
+algorithm_registry.register("tracking", TrackingAlgorithm)

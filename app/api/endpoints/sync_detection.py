@@ -1,13 +1,9 @@
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.orm import Session
-import numpy as np
-import cv2
-from PIL import Image
-import io
 
 from app.db.session import get_db
-from app.services import detection_service
+from app.services.detection_service import _run_inference
 from app.crud import model
 import uuid
 import os
@@ -16,90 +12,89 @@ from app.core.config import settings
 
 router = APIRouter()
 
+_VALID_TASKS = {"detect", "segment", "obb", "pose"}
+
+
+def _parse_classes(classes_str: Optional[str]) -> Optional[List[int]]:
+    if not classes_str or not classes_str.strip():
+        return None
+    try:
+        return [int(c.strip()) for c in classes_str.split(",") if c.strip()]
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"无效的类别参数: {classes_str}",
+        )
+
+
 @router.post("/sync-detect")
 async def sync_detect(
     model_id: str = Form(...),
     file: UploadFile = File(...),
     conf_thres: float = Form(0.25),
     iou_thres: float = Form(0.45),
-    db: Session = Depends(get_db)
+    task: str = Form("detect"),
+    classes: Optional[str] = Form(None),
+    db: Session = Depends(get_db),
 ):
-    """
-    同步检测端点 - 直接返回检测结果，不创建异步任务
-    专门用于视觉追踪功能
-    
-    与传统的异步检测API不同，此端点：
-    1. 直接处理图像并返回检测结果
-    2. 不创建数据库任务记录
-    3. 不保存中间文件到磁盘
-    4. 适用于实时摄像头追踪场景
-    """
+    if task not in _VALID_TASKS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"无效的任务类型: {task}。支持: {', '.join(sorted(_VALID_TASKS))}",
+        )
+
     try:
-        # Check if model exists
         db_model = model.get(db, id=model_id)
         if not db_model:
-            raise HTTPException(
-                status_code=404,
-                detail="Model not found",
-            )
+            raise HTTPException(status_code=404, detail="Model not found")
 
-        # 为临时文件生成唯一标识符
         task_id = str(uuid.uuid4())
-
-        #创建临时目录
         temp_dir = settings.UPLOADS_DIR / f"temp_{task_id}"
         os.makedirs(temp_dir, exist_ok=True)
 
-
-        #保存上传的文件到临时目录
         file_extension = Path(file.filename).suffix if file.filename else ".jpg"
         temp_path = temp_dir / f"temp{file_extension}"
         with open(temp_path, "wb") as buffer:
             content = await file.read()
             buffer.write(content)
 
-        # Import YOLO model - suppress lint warning
-        from ultralytics import YOLO  # type: ignore
+        from ultralytics import YOLO
         import torch
-        
-        # 自动检测设备：如果有CUDA则使用GPU，否则使用CPU
-        device = 'cuda' if torch.cuda.is_available() else 'cpu'
-        print(f"Sync detection using device: {device}")
 
-        # Load model
-        model_path = str(db_model.path)  # Convert Column to string
-        yolo_model = YOLO(model_path)
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        yolo_model = YOLO(str(db_model.path))
 
-        # 检测临时文件 - 指定设备
-        results = yolo_model(str(temp_path), conf=conf_thres, iou=iou_thres, device=device)
+        parsed_classes = _parse_classes(classes)
 
-        # Collect results
-        all_detections = []
-        for i, result in enumerate(results):
-            # Process detection results
-            boxes = result.boxes
-            if boxes is not None:
-                for box in boxes:
-                    detection = {
-                        'class_id': int(box.cls.item()),
-                        'class_name': result.names[int(box.cls.item())],
-                        'confidence': float(box.conf.item()),
-                        'bbox': box.xyxy.tolist()[0],
-                    }
-                    all_detections.append(detection)
+        all_detections, inference_time, _ = _run_inference(
+            yolo_model=yolo_model,
+            image_path=str(temp_path),
+            conf_thres=conf_thres,
+            iou_thres=iou_thres,
+            task_type=task,
+            device=device,
+            classes=parsed_classes,
+        )
 
-        # Clean up temporary files
+        all_results = []
+        for detections in all_detections:
+            all_results.extend(detections)
+
         try:
             os.remove(temp_path)
             os.rmdir(temp_dir)
-        except:
-            pass  # Ignore cleanup errors
+        except OSError:
+            pass
 
         return {
-            "detections": all_detections,
-            "count": len(all_detections)
+            "detections": all_results,
+            "count": len(all_results),
+            "inference_time_ms": inference_time,
+            "task_type": task,
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=500,

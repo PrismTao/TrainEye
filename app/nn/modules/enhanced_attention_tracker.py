@@ -755,8 +755,8 @@ class EnhancedAttentionTracker:
             logger.info(f"轨迹类别IDs: {track_class_ids}")
 
         for track in self.tracks:
-            # 只返回命中次数足够的轨迹
-            if track['hits'] >= self.min_hits and track['time_since_update'] <= 1:
+            effective_min_hits = 1 if self.frame_count == 1 else self.min_hits
+            if track['hits'] >= effective_min_hits and track['time_since_update'] <= 1:
                 # 如果是单目标模式，检查目标ID或目标类别ID
                 if self.single_target_mode:
                     # 如果有目标ID，只返回该ID的轨迹
@@ -770,6 +770,7 @@ class EnhancedAttentionTracker:
                 # 复制轨迹信息
                 track_info = {
                     'id': track['id'],
+                    'track_id': track['id'],
                     'bbox': track['boxes'][-1],
                     'class_id': track['class_id'],
                     'confidence': track['confidence'],

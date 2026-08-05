@@ -14,6 +14,23 @@ class DetectionManager {
                 this.loadCompareModelOptions();
             });
         }
+
+        // 监听模型选择变化 - 加载类别列表
+        const modelSelect = document.getElementById('model-select');
+        if (modelSelect) {
+            modelSelect.addEventListener('change', () => {
+                if (modelSelect.value) {
+                    this.loadModelClasses(modelSelect.value);
+                } else {
+                    const classesContainer = document.getElementById('detection-classes-container');
+                    if (classesContainer) classesContainer.style.display = 'none';
+                    const targetSelect = document.getElementById('target-class-id');
+                    if (targetSelect) {
+                        targetSelect.innerHTML = '<option value="">不指定 (追踪所有类别)</option>';
+                    }
+                }
+            });
+        }
         
         // 监听对比模式切换
         const compareModeToggle = document.getElementById('compare-mode-toggle');
@@ -45,6 +62,7 @@ class DetectionManager {
         // 初始加载模型选项
         this.loadModelOptions();
         this.loadCompareModelOptions();
+        this.loadAlgorithmOptions();
     }
     
     // 切换对比模式
@@ -207,6 +225,129 @@ class DetectionManager {
         }
     }
 
+    loadModelClasses(modelId) {
+        const classesContainer = document.getElementById('detection-classes-container');
+        const classesList = document.getElementById('detection-classes-list');
+        const targetSelect = document.getElementById('target-class-id');
+
+        if (!classesContainer || !classesList) return;
+
+        classesList.innerHTML = '<p class="text-muted small mb-0">加载类别中...</p>';
+        classesContainer.style.display = 'block';
+
+        authenticatedFetch(`${API_URL}/models/${modelId}/classes`)
+            .then(response => response.json())
+            .then(data => {
+                const classes = data.classes || [];
+                if (classes.length === 0) {
+                    classesList.innerHTML = '<p class="text-muted small mb-0">该模型没有类别信息</p>';
+                    return;
+                }
+
+                classesList.innerHTML = '';
+                classes.forEach((className, index) => {
+                    const div = document.createElement('div');
+                    div.className = 'form-check';
+                    const checkbox = document.createElement('input');
+                    checkbox.className = 'form-check-input detection-class-checkbox';
+                    checkbox.type = 'checkbox';
+                    checkbox.value = index;
+                    checkbox.id = `detection-class-${index}`;
+                    const label = document.createElement('label');
+                    label.className = 'form-check-label';
+                    label.htmlFor = `detection-class-${index}`;
+                    label.textContent = `${index}: ${className}`;
+                    div.appendChild(checkbox);
+                    div.appendChild(label);
+                    classesList.appendChild(div);
+                });
+
+                this.modelClasses = classes;
+                classesList.addEventListener('change', () => {
+                    this.updateTargetClassOptions();
+                });
+                this.updateTargetClassOptions();
+            })
+            .catch(error => {
+                console.error('Error loading model classes:', error);
+                classesList.innerHTML = '<p class="text-muted small mb-0">加载类别失败</p>';
+            });
+    }
+
+    updateTargetClassOptions() {
+        const targetSelect = document.getElementById('target-class-id');
+        if (!targetSelect || !this.modelClasses) return;
+
+        const checkedBoxes = document.querySelectorAll('.detection-class-checkbox:checked');
+        const selectedIds = Array.from(checkedBoxes).map(cb => parseInt(cb.value));
+
+        targetSelect.innerHTML = '<option value="">不指定 (追踪所有类别)</option>';
+
+        const idsToShow = selectedIds.length > 0
+            ? selectedIds
+            : this.modelClasses.map((_, index) => index);
+
+        idsToShow.forEach(classId => {
+            if (classId < this.modelClasses.length) {
+                const option = document.createElement('option');
+                option.value = classId;
+                option.textContent = `${classId}: ${this.modelClasses[classId]}`;
+                targetSelect.appendChild(option);
+            }
+        });
+    }
+
+    loadAlgorithmOptions() {
+        const algorithmList = document.getElementById('algorithm-list');
+        if (!algorithmList) return;
+
+        authenticatedFetch(`${API_URL}/algorithms/`)
+            .then(response => response.json())
+            .then(data => {
+                algorithmList.innerHTML = '';
+                const algorithms = data.algorithms || [];
+                if (algorithms.length === 0) {
+                    algorithmList.innerHTML = '<p class="text-muted small mb-0">没有可用算法</p>';
+                    return;
+                }
+                algorithms.forEach(name => {
+                    const div = document.createElement('div');
+                    div.className = 'form-check';
+                    const checkbox = document.createElement('input');
+                    checkbox.className = 'form-check-input algorithm-checkbox';
+                    checkbox.type = 'checkbox';
+                    checkbox.value = name;
+                    checkbox.id = `algorithm-${name}`;
+                    const label = document.createElement('label');
+                    label.className = 'form-check-label';
+                    label.htmlFor = `algorithm-${name}`;
+                    label.textContent = name;
+                    div.appendChild(checkbox);
+                    div.appendChild(label);
+                    algorithmList.appendChild(div);
+                });
+            })
+            .catch(error => {
+                console.error('Error loading algorithms:', error);
+                algorithmList.innerHTML = '<p class="text-muted small mb-0">加载算法失败</p>';
+            });
+
+        const countingParamsDiv = document.getElementById('counting-params');
+        const trackingParamsDiv = document.getElementById('tracking-params');
+        if (algorithmList) {
+            algorithmList.addEventListener('change', () => {
+                const checkboxes = algorithmList.querySelectorAll('.algorithm-checkbox:checked');
+                const selected = Array.from(checkboxes).map(cb => cb.value);
+                if (countingParamsDiv) {
+                    countingParamsDiv.style.display = selected.includes('counting') ? 'block' : 'none';
+                }
+                if (trackingParamsDiv) {
+                    trackingParamsDiv.style.display = selected.includes('tracking') ? 'block' : 'none';
+                }
+            });
+        }
+    }
+
     // 绑定检测页面事件
     bindDetectionEvents() {
         // 绑定表单提交事件
@@ -236,7 +377,6 @@ class DetectionManager {
         }
     }
 
-    // 提交检测请求
     submitDetection() {
         const modelSelect = document.getElementById('model-select');
         const fileInput = document.getElementById('detection-file');
@@ -250,16 +390,48 @@ class DetectionManager {
             return;
         }
 
-        // 显示加载中
         resultContainer.style.display = 'block';
         resultContentContainer.innerHTML = '<div class="text-center my-5"><div class="spinner-border text-primary" role="status"></div><p class="mt-3">正在处理，请稍候...</p></div>';
 
-        // 创建FormData对象
         const formData = new FormData();
         formData.append('model_id', modelSelect.value);
         formData.append('file', fileInput.files[0]);
         formData.append('conf_thres', parseFloat(confThreshold.value));
         formData.append('iou_thres', parseFloat(iouThreshold.value));
+
+        const classCheckboxes = document.querySelectorAll('.detection-class-checkbox:checked');
+        if (classCheckboxes.length > 0) {
+            const classIds = Array.from(classCheckboxes).map(cb => cb.value);
+            formData.append('classes', classIds.join(','));
+        }
+
+        const algorithmCheckboxes = document.querySelectorAll('.algorithm-checkbox:checked');
+        if (algorithmCheckboxes.length > 0) {
+            const algorithmNames = Array.from(algorithmCheckboxes).map(cb => cb.value);
+            formData.append('algorithms', algorithmNames.join(','));
+
+            const algorithmParams = {};
+            if (algorithmNames.includes('counting')) {
+                const countingLine = document.getElementById('counting-line')?.value.trim();
+                if (countingLine) {
+                    algorithmParams.counting_line = JSON.parse(countingLine);
+                }
+                const countingZone = document.getElementById('counting-zone')?.value.trim();
+                if (countingZone) {
+                    algorithmParams.counting_zone = JSON.parse(countingZone);
+                }
+            }
+            if (algorithmNames.includes('tracking')) {
+                const targetClass = document.getElementById('target-class-id')?.value.trim();
+                if (targetClass) {
+                    algorithmParams.target_class_id = parseInt(targetClass);
+                }
+            }
+
+            if (Object.keys(algorithmParams).length > 0) {
+                formData.append('algorithm_params', JSON.stringify(algorithmParams));
+            }
+        }
 
         // 发送请求到单模型检测API
         authenticatedFetch(`${API_URL}/detection`, {
@@ -314,7 +486,53 @@ class DetectionManager {
                 let resultHtml = '';
 
                 detectionResult.results.forEach(result => {
-                    // 添加检测图像
+                    const extraFields = [];
+                    const seenFields = new Set();
+                    result.detections.forEach(detection => {
+                        Object.keys(detection).forEach(key => {
+                            if (!['class_name', 'confidence', 'bbox', 'class_id'].includes(key) && !seenFields.has(key)) {
+                                seenFields.add(key);
+                                extraFields.push(key);
+                            }
+                        });
+                    });
+
+                    const fieldNames = {
+                        'track_id': '追踪ID',
+                        'count_in': '进入数',
+                        'count_out': '离开数',
+                        'crossed_direction': '穿线方向',
+                        'in_zone': '在区域内',
+                        'current_in_zone': '区域内数量',
+                        'center': '中心点',
+                        'age': '轨迹年龄',
+                        'time_since_update': '距上次更新',
+                        'trajectory': '运动轨迹',
+                        'predicted_box': '预测位置',
+                    };
+
+                    const fieldTooltips = {
+                        'track_id': '目标的唯一追踪编号，跨帧保持身份',
+                        'count_in': '累计穿过线段进入的目标数量',
+                        'count_out': '累计穿过线段离开的目标数量',
+                        'crossed_direction': '本帧穿线方向：in=进入，out=离开',
+                        'in_zone': '该目标当前是否在计数区域内',
+                        'current_in_zone': '当前帧区域内的目标总数',
+                        'center': '检测框的中心坐标 [x, y]',
+                        'age': '该轨迹已存在的帧数',
+                        'time_since_update': '距上次匹配检测的帧数，0=当前帧已匹配',
+                        'trajectory': '目标中心的移动路径坐标列表',
+                        'predicted_box': '卡尔曼预测的下一帧位置',
+                    };
+
+                    let headerHtml = '<tr><th title="检测到的目标类别名称">类别</th><th title="模型预测的置信度">置信度</th><th title="边界框坐标 [x1,y1,x2,y2]">位置</th>';
+                    extraFields.forEach(field => {
+                        const displayName = fieldNames[field] || field;
+                        const tooltip = fieldTooltips[field] || '';
+                        headerHtml += `<th title="${tooltip}">${displayName}</th>`;
+                    });
+                    headerHtml += '</tr>';
+
                     resultHtml += `<div class="card mb-4">
                         <div class="card-header">检测到 ${result.count} 个目标</div>
                         <div class="card-body">
@@ -323,24 +541,32 @@ class DetectionManager {
                             </div>
                             <div class="table-responsive">
                                 <table class="table table-striped">
-                                    <thead>
-                                        <tr>
-                                            <th>类别</th>
-                                            <th>置信度</th>
-                                            <th>位置</th>
-                                        </tr>
-                                    </thead>
+                                    <thead>${headerHtml}</thead>
                                     <tbody>`;
 
-                    // 添加检测结果表格
                     result.detections.forEach(detection => {
                         const confidence = (detection.confidence * 100).toFixed(2);
                         const bbox = detection.bbox.map(v => Math.round(v)).join(', ');
+
+                        let extraCols = '';
+                        extraFields.forEach(field => {
+                            const value = detection[field];
+                            if (value === undefined || value === null) {
+                                extraCols += '<td>-</td>';
+                            } else if (Array.isArray(value)) {
+                                extraCols += `<td>[${value.map(v => typeof v === 'number' ? Math.round(v * 100) / 100 : v).join(', ')}]</td>`;
+                            } else if (typeof value === 'object') {
+                                extraCols += `<td>${JSON.stringify(value)}</td>`;
+                            } else {
+                                extraCols += `<td>${value}</td>`;
+                            }
+                        });
 
                         resultHtml += `<tr>
                             <td>${detection.class_name}</td>
                             <td>${confidence}%</td>
                             <td>[${bbox}]</td>
+                            ${extraCols}
                         </tr>`;
                     });
 
@@ -434,8 +660,8 @@ class DetectionManager {
             this.displayDetectionResult(comparisonResult.model_b.result, 'result-container-b', 'timing-info-b', 'Model B');
             document.getElementById('timing-info-b').textContent = `推理时间: ${actualInferenceTimeB.toFixed(2)} ms`;
             
-            // 显示时间对比，使用真实的推理时间
-            this.displayTimingComparison(actualInferenceTimeA, actualInferenceTimeB);
+            // 显示对比结果（时间 + IoU 精度）
+            this.displayTimingComparison(actualInferenceTimeA, actualInferenceTimeB, comparisonResult.comparison);
             
         } catch (error) {
             console.error('Error in compare detection:', error);
@@ -497,18 +723,13 @@ class DetectionManager {
         resultContainer.innerHTML = resultHtml;
     }
     
-    // 显示时间对比
-    displayTimingComparison(timeA, timeB) {
+    // 显示对比结果（时间 + IoU 精度）
+    displayTimingComparison(timeA, timeB, comparison) {
         const comparisonDiv = document.getElementById('timing-comparison');
         
-        // 计算时间差异
-        const difference = Math.abs(timeA - timeB);
         const fasterModel = timeA < timeB ? '模型 A' : '模型 B';
-        const slowerModel = timeA < timeB ? '模型 B' : '模型 A';
         const fasterTime = Math.min(timeA, timeB);
         const slowerTime = Math.max(timeA, timeB);
-        
-        // 计算百分比差异
         const percentageDiff = ((slowerTime - fasterTime) / slowerTime * 100).toFixed(2);
         
         let comparisonHtml = `
@@ -545,6 +766,23 @@ class DetectionManager {
                 </div>
             </div>
         </div>`;
+
+        if (comparison && comparison.iou_overlap_percent !== undefined && comparison.iou_overlap_percent !== null) {
+            comparisonHtml += `
+        <div class="row mt-3">
+            <div class="col-md-12">
+                <div class="card text-center">
+                    <div class="card-header bg-warning text-white">
+                        <h5>检测精度对比 (IoU 重叠率)</h5>
+                    </div>
+                    <div class="card-body">
+                        <h4>${comparison.iou_overlap_percent}%</h4>
+                        <p>两模型检测框的平均 IoU 重叠率，越高表示两模型检测结果越一致</p>
+                    </div>
+                </div>
+            </div>
+        </div>`;
+        }
         
         comparisonDiv.innerHTML = comparisonHtml;
     }

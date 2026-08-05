@@ -290,7 +290,7 @@ class OpenCVService:
         # 判断是否模糊
         is_blurry = laplacian_var < threshold
 
-        return is_blurry, laplacian_var
+        return bool(is_blurry), float(laplacian_var)
 
     @staticmethod
     def detect_overexposure(image: np.ndarray, threshold: float = 0.7) -> Tuple[bool, float]:
@@ -316,7 +316,7 @@ class OpenCVService:
         # 判断是否过度曝光
         is_overexposed = overexposed_ratio > threshold
 
-        return is_overexposed, overexposed_ratio
+        return bool(is_overexposed), float(overexposed_ratio)
 
     @staticmethod
     def detect_underexposure(image: np.ndarray, threshold: float = 0.7) -> Tuple[bool, float]:
@@ -342,7 +342,7 @@ class OpenCVService:
         # 判断是否曝光不足
         is_underexposed = underexposed_ratio > threshold
 
-        return is_underexposed, underexposed_ratio
+        return bool(is_underexposed), float(underexposed_ratio)
 
     # ==================== 批量处理功能 ====================
 
