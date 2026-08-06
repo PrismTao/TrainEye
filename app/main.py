@@ -63,10 +63,6 @@ async def startup_event():
         # 添加PyTorch安全全局变量
         try:
             import torch
-            # 兼容性: torch.serialization.add_safe_globals 在 torch 2.4+ 才引入
-            # macOS Intel 最高仅支持 torch 2.2.2, 项目实际使用 weights_only=False 加载模型
-            if not hasattr(torch.serialization, 'add_safe_globals'):
-                torch.serialization.add_safe_globals = lambda x: None
             from torch.nn.modules.container import Sequential
             from torch.nn import Module, ModuleList, ModuleDict
 

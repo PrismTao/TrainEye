@@ -1516,8 +1516,8 @@ class AnnotationTool {
                     <div class="d-flex justify-content-between align-items-center h-100">
                         <span class="text-truncate">${imageData.image_name}</span>
                         <div>
-                            ${imageData.is_completed ? '<i class="bi bi-check-lg text-green"></i>' : ''}
-                            <span class="badge bg-blue-lt text-blue">${imageData.annotations.length}</span>
+                            ${imageData.is_completed ? '<i class="fas fa-check text-success"></i>' : ''}
+                            <span class="badge bg-info">${imageData.annotations.length}</span>
                         </div>
                     </div>
                 `;
@@ -2227,7 +2227,7 @@ class AnnotationTool {
                 </div>
                 <div class="annotation-actions">
                     <button class="btn btn-sm btn-outline-danger" onclick="annotationTool.removeAnnotation(${index})">
-                        <i class="bi bi-trash"></i>
+                        <i class="fas fa-trash"></i>
                     </button>
                 </div>
             `;
@@ -3360,11 +3360,11 @@ class AnnotationTool {
                 duration = 3000; // 错误消息显示3秒
                 break;
             case 'info':
-                alertClass = 'alert-blue-lt';
+                alertClass = 'alert-info';
                 duration = 2000; // 信息消息显示2秒
                 break;
             default:
-                alertClass = 'alert-blue-lt';
+                alertClass = 'alert-info';
                 duration = 2000;
         }
         
@@ -3477,11 +3477,11 @@ class AnnotationTool {
                                     </label>
                                 </div>
                             </div>
-                            <div class="alert alert-blue-lt mt-3">
-                                <i class="bi bi-info-circle"></i> 系统将使用选定的模型对选择的图片进行自动标注。您可以随时停止并手动调整结果。
+                            <div class="alert alert-info mt-3">
+                                <i class="fas fa-info-circle"></i> 系统将使用选定的模型对选择的图片进行自动标注。您可以随时停止并手动调整结果。
                             </div>
                             <div class="alert alert-warning mt-2" id="parameter-recommendation">
-                                <i class="bi bi-lightbulb"></i> 请选择模型查看建议参数
+                                <i class="fas fa-lightbulb"></i> 请选择模型查看建议参数
                             </div>
                         </div>
                         <div class="modal-footer">
@@ -3689,8 +3689,8 @@ class AnnotationTool {
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
                         <div class="modal-body">
-                            <div class="alert alert-blue-lt">
-                                <i class="bi bi-info-circle"></i> 可以修改类别名称，但不会改变类别顺序
+                            <div class="alert alert-info">
+                                <i class="fas fa-info-circle"></i> 可以修改类别名称，但不会改变类别顺序
                             </div>
                             <div id="editable-classes-list">
                                 ${classes.map((className, index) => `
@@ -3757,14 +3757,14 @@ class AnnotationTool {
                                             <span class="input-group-text">${index + 1}</span>
                                             <input type="text" class="form-control" value="${className}">
                                             <button class="btn btn-outline-danger" type="button" onclick="this.closest('.class-item').remove()">
-                                                <i class="bi bi-trash"></i>
+                                                <i class="fas fa-trash"></i>
                                             </button>
                                         </div>
                                     </div>
                                 `).join('')}
                             </div>
-                            <button class="btn btn-outline-primary btn-sm" id="add-class-btn">
-                                <i class="bi bi-plus-lg"></i> 添加类别
+                            <button class="btn btn-outline-success btn-sm" id="add-class-btn">
+                                <i class="fas fa-plus"></i> 添加类别
                             </button>
                         </div>
                         <div class="modal-footer">
@@ -3789,7 +3789,7 @@ class AnnotationTool {
                         <span class="input-group-text">${newIndex + 1}</span>
                         <input type="text" class="form-control" value="新类别${newIndex + 1}" placeholder="输入类别名称">
                         <button class="btn btn-outline-danger" type="button" onclick="this.closest('.class-item').remove()">
-                            <i class="bi bi-trash"></i>
+                            <i class="fas fa-trash"></i>
                         </button>
                     </div>
                 </div>
@@ -3903,11 +3903,11 @@ class AnnotationTool {
         const btn = document.getElementById('filter-completed');
         if (btn) {
             if (this.showCompleted) {
-                btn.classList.remove('btn-outline-primary');
-                btn.classList.add('btn-primary');
+                btn.classList.remove('btn-outline-success');
+                btn.classList.add('btn-success');
             } else {
-                btn.classList.remove('btn-primary');
-                btn.classList.add('btn-outline-primary');
+                btn.classList.remove('btn-success');
+                btn.classList.add('btn-outline-success');
             }
         }
         this.updateImageList();
@@ -3933,11 +3933,11 @@ class AnnotationTool {
         const btn = document.getElementById('filter-annotated');
         if (btn) {
             if (this.showAnnotated) {
-                btn.classList.remove('btn-outline-azure');
-                btn.classList.add('btn-azure');
+                btn.classList.remove('btn-outline-info');
+                btn.classList.add('btn-info');
             } else {
-                btn.classList.remove('btn-azure');
-                btn.classList.add('btn-outline-azure');
+                btn.classList.remove('btn-info');
+                btn.classList.add('btn-outline-info');
             }
         }
         this.updateImageList();

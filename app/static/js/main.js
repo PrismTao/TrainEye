@@ -71,13 +71,39 @@ function getCurrentUser() {
             // 如果是管理员，显示用户管理菜单项
             if (isAdmin) {
                 console.log('用户是管理员，准备显示用户管理菜单项');
-
-                // 在 Tabler 侧边栏中显示标记为 admin-only 的菜单项
-                document.querySelectorAll('.admin-only').forEach(el => {
-                    el.style.display = '';
-                    el.classList.remove('d-none');
-                });
-                console.log('已显示管理员专用菜单项');
+                
+                // 只保留右侧用户信息旁边的用户管理按钮
+                // 方案2: 添加到导航栏右侧的快捷访问按钮
+                if (!document.getElementById('admin-user-management-btn')) {
+                    // 找到用户下拉菜单区域
+                    const userDropdownParent = document.querySelector('.navbar-nav.ms-auto');
+                    if (userDropdownParent) {
+                        // 创建快捷访问按钮
+                        const adminBtnLi = document.createElement('li');
+                        adminBtnLi.className = 'nav-item';
+                        adminBtnLi.innerHTML = `
+                            <button id="admin-user-management-btn" class="nav-link btn btn-sm btn-outline-warning" onclick="loadPage('user-management')">
+                                <i class="bi bi-people"></i> 用户管理
+                            </button>
+                        `;
+                        userDropdownParent.insertBefore(adminBtnLi, userDropdownParent.firstChild);
+                        console.log('已添加用户管理快捷按钮');
+                    } else {
+                        // 备用方案：添加到导航栏末尾
+                        const navbar = document.querySelector('.navbar');
+                        if (navbar) {
+                            const adminBtn = document.createElement('button');
+                            adminBtn.id = 'admin-user-management-btn';
+                            adminBtn.className = 'btn btn-outline-warning me-3';
+                            adminBtn.innerHTML = '<i class="bi bi-people"></i> 用户管理';
+                            adminBtn.onclick = function() {
+                                loadPage('user-management');
+                            };
+                            navbar.appendChild(adminBtn);
+                            console.log('已添加备用用户管理按钮到导航栏');
+                        }
+                    }
+                }
                 
                 // 方案3: 确保通过window.goToUserManagement函数可以直接访问
                 window.goToUserManagement = function() {
@@ -92,10 +118,8 @@ function getCurrentUser() {
                     adminNotice.className = 'admin-notice';
                     adminNotice.style.display = 'none';
                     adminNotice.innerHTML = `
-                        <div class="p-2 m-2">
-                            <a href="#" class="link-secondary small" onclick="loadPage('user-management'); return false;">
-                                <i class="bi bi-gear"></i> 管理入口
-                            </a>
+                        <div class="alert alert-info p-2 m-2">
+                            <a href="#" onclick="loadPage('user-management'); return false;">管理入口</a>
                         </div>
                     `;
                     document.body.appendChild(adminNotice);

@@ -1,483 +1,655 @@
-# TrainEye — YOLO 视觉模型训练平台
+# Myolotrain - YOLO视觉模型训练平台
 
-基于 Web 的 YOLO 视觉模型全流程管理平台，覆盖数据标注、数据集管理、模型训练、推理测试、图像/视频处理的一站式工作流。支持目标检测、实例分割、OBB 旋转框、Pose 关键点四类视觉任务，兼容 NVIDIA GPU、华为昇腾 NPU 与 CPU 三种算力后端。
-
-> 本项目由 [Myolotrain](https://gitee.com/rock_kim/Myolotrain) 演进，训练与推理引擎基于 [Ultralytics](https://github.com/ultralytics/ultralytics)（AGPL-3.0）。随后进行了系统性重构，包括但不限于：
-> - 训练流程与断点续训机制优化
-> - 在线标注与数据集管理能力增强
-> - 推理模块重构，支持对比与后处理算法
-> - UI/UX 重新设计，更名为 YOLOTrainer
-> 
-> 感谢原作者的开源贡献。
+[![Gitee star](https://gitee.com/rock_kim/Myolotrain/badge/star.svg?theme=gvp)](https://gitee.com/rock_kim/Myolotrain/stargazers)
+[![Gitee fork](https://gitee.com/rock_kim/Myolotrain//badge/fork.svg?theme=gvp)](https://gitee.com/rock_kim/Myolotrain/members)
 
 
+Myolotrain是一个可视化管理yolo视觉模型训练的系统，为计算机视觉任务提供了直观的图形界面。该平台集成了数据集管理、模型管理、训练管理和目标检测功能，支持windows、linux、docker等多种部署方式，使用户能够轻松地训练和部署 YOLOv8 模型， 支持CPU和GPU，使用tensorboard实时查看训练进度，具备数据集自动分割、数据集增强、实时检测、动态轨迹和预测等。
 
-## 目录
+# 重要！必看！
 
-- [核心特性](#核心特性)
-- [功能介绍](#功能介绍)
-- [架构设计](#架构设计)
-- [目录结构](#目录结构)
-- [技术栈](#技术栈)
-- [快速开始](#快速开始)
-- [部署方式](#部署方式)
-- [常见问题](#常见问题)
-- [许可证](#许可证)
+#### :exclamation: 重要提醒：2026年1月6日更新的代码中新功能修改了部分功能的数据结构，如果您有未完成的标注、训练，建议您先完成后再替换新版代码，同时建议您在升级前进行数据备份。
 
----
+- :construction:  **本项目目前处于早期开发阶段，现阶段功能并不完整，不建议用于生产环境，开发阶段API、功能和文档会频繁变动。欢迎参与开发、试用、提Issue 或提交PR。**
 
-## 核心特性
+- :bangbang: **本项目独立开发的功能完全开源、不限制商用，因目前代码中的训练、推理等功能使用Ultralytics，具体开源协议请遵循Ultralytics，由于使用本项目而产生的商业纠纷或侵权行为一概与本项目开发者无关，请自行承担法律风险。**
 
-- **四类视觉任务**：目标检测（detect）、实例分割（segment）、OBB 旋转框（obb）、Pose 关键点（pose）
-- **全流程覆盖**：在线标注 → 数据集管理 → 模型训练 → 推理测试 → 模型剪枝/导出
-- **AI 辅助标注**：SAM3 分割（点选/框选/文本提示）+ 现有模型自动标注
-- **多算力后端**：NVIDIA GPU（CUDA 12.6）、华为昇腾 NPU（torch_npu）、CPU
-- **实时监控**：TensorBoard 训练可视化 + 系统资源监控（GPU/CPU/内存/进程）
-- **流媒体推理**：RTSP/RTMP/HTTP/摄像头实时检测，含报警区域、轨迹追踪、轨迹预测
-- **多用户支持**：JWT 认证 + 用户权限管理
-- **跨平台部署**：Windows、Linux、Docker（CPU/GPU 镜像）
+- 自2025年10月后的代码，python版本须为3.12，目前此平台在python3.12，torch2.6.0、CUDA12.6环境下开发与测试，若您的环境无法安装以上版本，需自行解决numpy、onnxruntime等依赖版本问题（numpy版本对照：https://numpy.org/doc/  onnxruntime版本对照：https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)
 
----
 
-## 功能介绍
 
-平台以左侧边栏导航组织为 11 个一级功能模块，各模块通过单页应用（SPA）方式在前端切换，后端提供 RESTful API 支撑。
+- 常见问题：
 
-### 1. 在线标注
+<details>
+<summary> - 问题1：已经安装了CUDA，但是新建训练任务无法识别GPU：</summary>
 
-面向四类视觉任务的浏览器端标注工具，支持从系统数据集、本地 ZIP 上传、服务器目录三种方式导入图片。
+> 检查是否是项目的虚拟环境，python、CUDA、torch版本是否适配，建议：先检查CUDA版本，按CUDA版本找适配的torch版本，按torch版本安装适配的python。
 
-| 能力 | 说明 |
-|---|---|
-| 标注类型 | 检测框、实例分割多边形、OBB 旋转框、Pose 关键点 |
-| SAM3 AI 分割 | 配置 SAM3 权重后，支持点选、框选、文本提示进行实例分割，大幅提升标注效率 |
-| AI 自动标注 | 调用系统中已上传的模型对图片批量推理，预填标注结果后人工修正 |
-| 导入原标注 | 新建项目时勾选"导入原标注"，自动解析 ZIP 中的 images/labels 目录与 classes.txt |
-| 项目合并 | 将相同类型、相同类别数量的标注项目合并，支持重名自动处理（改名/覆盖/跳过）|
-| 导出 | 导出为系统数据集（含图片，可直接训练）或仅导出标签文件 |
-| 快捷操作 | W/S、A/D 快捷键切换图片，鼠标滚轮缩放，辅助线、标注框 ID 显示 |
+</details>
 
-### 2. 数据集管理
+<details>
+<summary> - 问题2：有其他平台标注了一半的数据，想继续标注：</summary>
 
-YOLO 格式数据集的导入、验证、分割与管理。
+> 标注格式仅支持txt格式，并且严格遵循最新标准（例如OBB旋转框，目前仅支持4个点的坐标，8个数值，老方法不支持），新建两个目录images、labels和一个classes.txt(一行一个类别和已经标注的顺序一致），压缩成ZIP上传在线标注、勾选【导入原标注】，导入后检查类别顺序是否正确
 
-| 能力 | 说明 |
-|---|---|
-| ZIP 上传 | 上传 YOLO 格式 ZIP，自动解压并验证目录结构，自动识别类别数量与图片数量 |
-| 目录导入 | 从 `datasets_import/` 目录直接导入（非压缩），自动列出可选目录 |
-| 结构验证 | 校验 classes.txt / yaml、images/labels 配对、类别一致性 |
-| 比例分割 | 按训练集/验证集/测试集比例自动分割，支持两种分割模式 |
-| 引用保护 | 删除数据集前校验是否被训练任务引用，被引用则禁止删除 |
+</details>
 
-数据集标准目录结构：
+
+## 致谢
+
+感谢所有开发者的帮助与支持
+
+### 更新日志：
+
+<details>
+<summary>-20260130  在线标注新增SAM3分割功能，在实例分割项目中可以使用SAM3进行实例分割</summary>
+
+> - 1.功能说明：通过配置SAM3后，实现点选、框选、文本对图片进行SAM3分割，提高标注效率
+> - 2.注意事项：
+> - ①SAM3模型官方要求需要申请（如果在huggingface申请，不要选国区，一般不会通过）或自行下载
+> - ②下载的权重文件不要改名保持原名称，一般为sam3.pt（或带版本）
+> - ③如果您是更新代码，确保ultralytics版本为最新（SAM3要求8.3.237以上）手动安装依赖：timm>=1.0.24 
+</details>
+
+<details>
+<summary>-20260123  新增导入原标注、标注项目合并功能</summary>
+
+> - 1.导入原标注：新建在线标注项目时，可以勾选“导入原标注”，会自动解析ZIP目录（根目录下仅保留images/labels两个目录和classes.txt文件）、原有数据集的train目录下的图片和标注。
+> - 2.标注项目合并功能：可以选择相同类型、相同类别数量（不会验证标注类别是否相同，只验证数量）的标注项目进行合并，可以自动处理重名（改名、覆盖、跳过），一定要保证所合并的两个项目类别相同；
+> - 3.修复了新建各个功能项目后，按钮状态不更新的问题；
+
+</details>
+
+
+<details>
+<summary>-20260116  新增模型结构剪枝、对比测试功能，修复部分错误</summary>
+
+> - 1.增加模型测试对比功能，可选择两个同类型模型进行检测并对比；
+> - 2.更新ultralytics，已支持yolo26推理和训练，手动更新：pip install --upgrade ultralytics；
+> - 3.增加模型剪枝功能，支持非结构化剪枝和自定义的结构化剪枝，手动安装：pip install torch-pruning；
+> - 4.修复数据集分割时特定名称的图片会出现名称错误、推理时json格式不全的问题。
+
+</details>
+
+
+<details>
+<summary>-20260106  新增增加实例分割、OBB（旋转框）、Pose（关键点）三个类别的在线标注、训练、推理功能</summary>
+
+> - 1.增加实例分割、OBB（旋转框）、Pose（关键点）三个类别的在线标注、训练、推理功能；
+> - 2.解决了系统BUG；
+
+</details>
+
+<details>
+<summary>-20251031  拆分main.js文件，增加多GPU/自动GPU训练，增加训练日志下载</summary>
+
+> - 1.拆分main.js文件为多个js，包括在线标注、模型管理、训练管理、视频流、用户管理、视频管理等；
+> - 2.新增多GPU训练，自动GPU训练功能；
+> - 3.新增训练日志下载功能；
+> - 4.修复继续训练检查点错误的问题；
+
+</details>
+
+<details>
+<summary>-20251018  优化在线标注功能【开发者 @Tomle 贡献】</summary>
+
+> - 1.调整高分辨率或浏览器有缩放的情况下，目标绘制框与十字标记错位问题；
+> - 2.调整目标绘制完毕后主动退出编辑模式，无需再次点鼠标击标记框之外的位置
+> - 3.调整绘制目标进入编辑模式的方法为三种：
+> - 3.1点击左侧标注目标列表内的项目；
+> - 3.2点击绘制目标左上角的文本标签；
+> - 3.3.按住CTRL，鼠标点击绘制目标；
+> - 4.调整绘制目标在编辑模式下鼠标的显示样式；
+
+</details>
+
+<details>
+<summary>-20251015 优化在线标注功能，提高标注效率</summary>
+
+> - 优化在线标注功能，增加辅助线、标注框选择与删除、增加标注框ID、鼠标滚轮放大缩小图片 。
+
+</details>
+
+<details>
+<summary>-20251013 增加账户管理功能，优化提取帧功能</summary>
+
+> - 开发者 @Tomle 完成：增加【用户管理】功能，初始账号密码admin/admin@123， **请手动更新依赖** 。
+> - 优化视频处理-提取帧功能，增加下载、预览、删除服务器缓存功能
+> - 更新依赖版本，删除onnxruntime（需手动安装），更新docker安装， **非docker用户需要手动安装onnxruntime，CPU版：onnxruntime>=1.21.0，GPU版：onnxruntime-gpu>=1.21.0** 并确保CUDA版本在12.0以上，python为3.12。
+
+</details>
+
+
+<details>
+<summary>-20250903 更新ultralytics版本、解决手动中断任务继续训练日志监控的问题</summary>
+
+> - ！！更新ultralytics 8.3.191，如tensorboard无法生成文件，请务必更新！手动更新亦可，同时手动启用tensorboard，命令行：yolo settings tensorboard=True
+> - 解决手段中断训练任务后，点击继续训练新生成的日志无法展示的问题，修改为在原日志上继续写入
+> - 解决已完成的训练任务重复轮询的问题
+
+</details>
+
+<details>
+<summary>-20250901 修复数据集分割功能标签文件识别BUG</summary>
+
+> - 修复数据集分割功能中，由于文件名称问题导致无法分割标签文件的BUG
+
+</details>
+
+<details>
+<summary>-20250827 新增一级功能【在线标注】，解决提取帧问题</summary>
+
+> - 新增一级功能【在线标注】主要功能：在线标注，支持w\s、a\d快捷键快速切换，利用现有模型自动标注（AI自动标注功能），一键导出标注信息（不包含原图片），导出为数据集（包含图片）等，具体介绍详见功能介绍板块
+> - 临时解决视频处理->提取帧问题
+> - 关闭视觉追踪模块
+
+</details>
+
+<details>
+<summary>-20250825 新增流媒体，优化训练服务错误提示</summary>
+
+> - 增加更多的日志捕获，解决训练状态异常问题
+> - 视频处理->实时检测功能中新增流媒体功能，支持RTSP、RTMP、HTTP、摄像头
+
+</details>
+
+<details>
+<summary>-20250513 增加华为昇腾NPU支持、增加新的目标追踪功能</summary>
+
+> 关于昇腾NPU支持（仅支持linux部署使用）：
+> - 通过torch_npu实现（深度学习框架依旧为pytorch，暂不支持MindSpore）
+> - 需要手动安装：torch_npu（必须）、acl（必须）、onnxruntime-ascend（可选安装，后期扩展onnx格式数据集以及MindSpore架构）
+> - torch_npu下载地址：https://gitee.com/ascend/pytorch/releases
+> - 在新建训练任务选择设备类型“华为昇腾”并“获取昇腾信息”确认NPU信息获取无误后启动训练即可
+
+</details>
+
+### 注意事项 :exclamation:  :exclamation:  :exclamation: ：
+ **（20250418）目前暂不支持yolov5，支持yolov8以上** 
+
+ **（20250418）在根目录有yolov8n、yolov11n两个预训练模型，datasets_import下有测试数据集，供测试使用** 
+
+**须手动安装torch环境（华为昇腾NPU环境请参考更新日志）**
+
+如果torch相关依赖安装失败，请手动安装：
+
+1、命令行安装(参考Pytorch官网)： https://pytorch.org/get-started/locally/
+
+windwos环境示例：
 ```
-dataset/
-├── classes.txt           # 类别名称（一行一个）
-├── data.yaml             # 可选，无则由 classes.txt 自动生成
-├── train/
-│   ├── images/
-│   └── labels/
-├── val/
-│   ├── images/
-│   └── labels/
-└── test/                 # 可选
-    ├── images/
-    └── labels/
-```
-
-### 3. 模型管理
-
-预训练模型与训练产出模型的统一管理。
-
-| 能力 | 说明 |
-|---|---|
-| 模型上传 | 上传 `.pt` 预训练模型或训练产出的模型 |
-| 模型列表 | 查看所有模型，含类型、任务类型、来源（预训练/训练产出）|
-| 模型剪枝 | 支持非结构化剪枝与自定义结构化剪枝（依赖 torch-pruning）|
-| 模型导出 | 导出为 ONNX 等格式（依赖 onnx/onnxslim）|
-| 引用保护 | 删除模型前校验是否被训练任务引用 |
-
-### 4. 训练管理
-
-基于 Ultralytics 的 YOLO 模型训练任务管理。
-
-| 能力 | 说明 |
-|---|---|
-| 训练配置 | 选择数据集、预训练模型，配置批次大小、学习率、训练轮数、图像尺寸 |
-| 硬件资源 | GPU 多卡选择、自动 GPU 分配、GPU 显存限制、矩形训练模式 |
-| 算力后端 | NVIDIA GPU（CUDA）、华为昇腾 NPU（torch_npu）、CPU |
-| 训练监控 | TensorBoard 实时可视化损失曲线与指标（端口 6006）|
-| 任务管理 | 查看、暂停、取消训练任务，支持继续训练（断点恢复）|
-| 训练日志 | 训练日志在线查看与下载 |
-| 模型版本 | 支持 YOLOv8 / YOLO11 / YOLO26 训练（Ultralytics >= 8.3.237）|
-
-### 5. 模型测试
-
-模型推理与效果验证。
-
-| 能力 | 说明 |
-|---|---|
-| 图像检测 | 上传图像，选择模型进行目标检测 |
-| 视频检测 | 上传视频，选择模型进行逐帧检测 |
-| 检测参数 | 置信度阈值、IoU 阈值、类别过滤 |
-| 对比测试 | 选择两个同类型模型对同一数据检测并对比结果 |
-| 结果下载 | 下载检测结果图像或视频 |
-
-### 6. 图像处理
-
-图像预处理、质量分析与数据增强。
-
-| 能力 | 说明 |
-|---|---|
-| 图像预处理 | 调整大小、去噪、亮度/对比度调整、锐化 |
-| 质量分析 | 上传图像进行质量评估 |
-| 数据增强 | 倍数扩展数据集图片：水平/垂直翻转、旋转、添加噪声、亮度对比度变化、透视变换 |
-
-### 7. 视频处理
-
-视频分析与实时检测。
-
-| 能力 | 说明 |
-|---|---|
-| 提取帧 | 按指定间隔从视频中提取帧，支持下载/预览/删除缓存 |
-| 场景检测 | 视频场景变化检测 |
-| 运动检测 | 视频运动目标检测 |
-| 实时检测 | 流媒体实时目标检测，支持 RTSP/RTMP/HTTP/摄像头 |
-| 报警功能 | 自定义报警区域绘制、报警项目配置、报警历史记录 |
-| 轨迹功能 | 运动轨迹追踪、轨迹预测 |
-
-### 8. 目标追踪
-
-基于 Transformer + CBAM 注意力机制的多目标追踪算法。
-
-> 注：此模块自 20250827 起暂时关闭，算法实现保留在 `app/nn/modules/`。
-
-技术流程：
-1. **输入处理** — 从视频帧中用 YOLO 模型检测目标
-2. **特征提取** — 裁剪目标区域，经 CBAM 增强的 Transformer 编码器提取特征
-3. **目标匹配** — 预测轨迹下一位置，交叉注意力计算检测与轨迹相似度，结合 IOU 与特征相似度匹配
-4. **轨迹更新** — 更新匹配轨迹、创建新轨迹、管理未匹配轨迹
-5. **结果可视化** — 绘制检测框/追踪框、显示目标 ID 与类别、绘制运动轨迹
-
-### 9. 用户管理
-
-多用户与权限管理（仅管理员可见）。
-
-| 能力 | 说明 |
-|---|---|
-| 用户 CRUD | 创建、查看、编辑、删除用户 |
-| 权限控制 | 管理员/普通用户角色区分 |
-| 默认账号 | admin / admin@123（首次登录后请修改密码）|
-
-### 10. 设置
-
-系统配置管理，含 SAM3 模型权重配置、训练默认参数等。
-
-### 11. 系统监控
-
-实时监控服务器资源状态。
-
-| 能力 | 说明 |
-|---|---|
-| GPU 监控 | NVIDIA GPU 利用率/显存/温度（依赖 nvitop）|
-| CPU/内存 | 系统资源使用率（依赖 psutil）|
-| 进程监控 | 训练/检测进程状态追踪 |
-| 磁盘 | 存储空间使用情况 |
-
----
-
-## 架构设计
-
-平台采用前后端分离的分层架构，后端按 FastAPI 惯例分为路由层、业务层、数据层，前端为静态 HTML + jQuery 的 SPA 结构。
-
-### 分层架构
-
-```
-┌─────────────────────────────────────────────────────────┐
-│                     浏览器（前端 SPA）                      │
-│  Tabler 1.4 UI + jQuery + Bootstrap Icons + Chart.js    │
-│  index.html 单页入口 · 21 个 <template> 模板 · 29 个 JS 模块  │
-└────────────────────────┬────────────────────────────────┘
-                         │ HTTP / RESTful API (JSON)
-┌────────────────────────┴────────────────────────────────┐
-│                      FastAPI 后端                         │
-│  ┌─────────────┐  ┌──────────────┐  ┌────────────────┐  │
-│  │  API 路由层  │→ │   业务服务层   │→ │    数据访问层    │  │
-│  │  endpoints/  │  │   services/    │  │    crud/        │  │
-│  │  17 个路由   │  │  13 个服务     │  │   7 个 CRUD     │  │
-│  └─────────────┘  └──────────────┘  └────────┬───────┘  │
-│                                              │           │
-│  core/config.py · patches/ · utils/ · nn/    │           │
-└──────────────────────────────────────────────┼───────────┘
-                                               │ SQLAlchemy 2.0
-┌──────────────────────────────────────────────┼───────────┐
-│                    数据存储                    │           │
-│  PostgreSQL (7 表) · 文件系统 (datasets/models/ │           │
-│  uploads/results/logs)                         │           │
-└───────────────────────────────────────────────────────────┘
+pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu126
 ```
 
-### 请求处理流程
+2、手动下载地址：https://download.pytorch.org/whl/cu126 （cu126代表CUDA12.6）
+
+手动请在下载whl时注意，torch-2.6.0+cu126-cp312-cp312-win_amd64.whl示意：2.6.0代表torch版本，cu126代表CUDA12.6版本，cp312代表pyhton3.12版本
+
+ _此说明仅适用于GPU训练环境，如您为CPU环境，无需参考以上内容_ 
+
+## 1. 功能介绍
+### 1.1 技术特点
+
+- **后端**：FastAPI框架，提供高性能的RESTful API
+- **前端**：Bootstrap 5和现代JavaScript，提供响应式用户界面
+- **数据库**：PostgreSQL，提供可靠的数据存储
+- **模型引擎**：Ultralytics，提供先进的目标检测能力
+- **可视化**：TensorBoard，提供实时训练监控和指标可视化
+
+#### 1.1.1 主要特性
+
+- **直观的Web界面**：基于FastAPI和现代前端技术构建的用户友好界面
+- **多种数据集导入方式**：支持ZIP上传和服务器本地数据集
+- **数据集分割**：支持自动分割数据集为训练集、验证集和测试集
+- **灵活的训练配置**：支持矩形训练模式、GPU显存限制和多卡选择
+- **GPU加速**：完整支持NVIDIA GPU加速训练
+- **实时训练监控**：通过TensorBoard可视化训练过程和指标
+- **模型测试**：内置图像和视频检测功能
+- **多平台支持**：支持Windows、Linux和Docker部署
+- **数据库集成**：使用 PostgreSQL 数据库存储数据集、模型和任务信息
+- **异步处理**：支持长时间运行的训练和检测任务的异步处理
+- **多用户支持**：支持多用户并发使用
+- **可扩展性**：模块化设计，易于扩展新功能
+
+### 1.2 核心功能
+
+#### 1.2.1 在线标注
+
+- **添加标注项目**：支持从系统数据集、本地上传图片压缩包（ZIP）自动解压（自动识别图片数量）、选择服务器目录方式导入需标注图片
+- **AI自动标注**：支持通过已经上传到系统的模型进行自动标注，支持修改所标注模型的类别（不可修改顺序）
+- **导出**：支持直接导出为系统数据集（可直接用于训练），导出标签文件（不带原图片）
+
+**注意：扫描图片功能慎用，点击扫描图片后将清除所有标注！**
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/%E4%B8%BB%E7%95%8C%E9%9D%A2.png)
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/%E6%A0%87%E6%B3%A8%E4%B8%BB%E7%95%8C%E9%9D%A2.png)
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/%E7%BC%96%E8%BE%91%E7%B1%BB%E5%88%AB.png)
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/%E8%87%AA%E5%8A%A8%E6%A0%87%E6%B3%A8.png)
+
+
+#### 1.2.2 数据集管理
+- **上传功能**：支持上传 YOLO 格式的数据集（ZIP 压缩包），自动解压并验证数据集结构 _（自动识别类别数量和图片数量及类别）_ 
+- **直接导入功能**：支持在固定目录直接导入数据集文件，具备验证数据集结构功能 _（自动识别类别数量和图片数量及类别）_ 
+- **分割功能**：支持对已上传的数据集进行比例分割，自动调整数据集内容
+- **数据集列表**：查看所有上传的数据集，包括名称、描述、类别数量和图像数量
+- **数据集详情**：查看数据集的详细信息，包括类别列表和示例图像
+- **数据集删除**：删除不再需要的数据集，自动验证数据集是否被训练任务使用，如被使用则无法删除
+
+![主页](%E4%BB%8B%E7%BB%8Dimages/%E4%B8%BB%E9%A1%B5.png)
+
+![ZIP导入功能](%E4%BB%8B%E7%BB%8Dimages/%E4%B8%8A%E4%BC%A0ZIP.png)
+ZIP导入功能
+
+![目录导入功能](%E4%BB%8B%E7%BB%8Dimages/1.1%E4%BB%8E%E5%9B%BA%E5%AE%9A%E7%9B%AE%E5%BD%95%E5%AF%BC%E5%85%A5%E6%95%B0%E6%8D%AE%E9%9B%86%EF%BC%88%E9%9D%9E%E5%8E%8B%E7%BC%A9%E5%8C%85%E6%A0%BC%E5%BC%8F%EF%BC%89.png)
+
+目录导入功能（非压缩格式）自动列出datasets_import下的所有目录名
+
+![展示验证结果](%E4%BB%8B%E7%BB%8Dimages/1.3%E8%87%AA%E5%8A%A8%E9%AA%8C%E8%AF%81%E6%95%B0%E6%8D%AE%E9%9B%86%E5%86%85%E5%AE%B9%E5%8F%8A%E7%B1%BB%E5%88%AB.png)
+
+展示验证结果
+
+![数据集分割](%E4%BB%8B%E7%BB%8Dimages/1.4%E4%B8%A4%E7%A7%8D%E5%88%86%E5%89%B2%E6%A8%A1%E5%BC%8F.png)
+
+数据集分割
+
+![具备两种分割模式](%E4%BB%8B%E7%BB%8Dimages/1.2%E5%88%86%E5%89%B2%E6%95%B0%E6%8D%AE%E9%9B%86.png)
+
+具备两种分割模式
+
+#### 1.2.3 模型管理
+- **上传功能**：支持上传预训练的 YOLO模型以及训练后的模型（.pt 文件）
+- **模型列表**：查看所有可用的模型，包括预训练模型和训练生成的模型
+- **模型详情**：查看模型的详细信息，包括模型类型、任务类型和来源
+- **模型删除**：删除不再需要的模型，自动验证模型是否正在被训练任务使用，如被使用则无法删除
+![模型管理](%E4%BB%8B%E7%BB%8Dimages/2%E6%A8%A1%E5%9E%8B%E7%AE%A1%E7%90%86.png)
+
+#### 1.2.4 训练管理
+- **创建训练任务**：选择数据集、预训练模型和训练参数
+- **训练参数配置**：配置批次大小、学习率、训练轮数和图像大小等参数
+- **硬件资源配置**：配置 CPU、GPU 和内存使用限制
+- **训练监控**：实时监控训练进度，包括损失曲线和指标
+- **TensorBoard 集成**：通过 TensorBoard 可视化训练过程
+- **训练管理**：查看、暂停和取消训练任务
+
+![训练任务](%E4%BB%8B%E7%BB%8Dimages/3%E8%AE%AD%E7%BB%83%E4%BB%BB%E5%8A%A1.png)
+
+![GPU显存控制](%E4%BB%8B%E7%BB%8Dimages/GPU%E6%98%BE%E5%AD%98%E6%8E%A7%E5%88%B6.png)
+
+![tensorboard](%E4%BB%8B%E7%BB%8Dimages/tensorboard.png)
+
+
+#### 1.2.5 模型测试功能
+- **图像检测**：上传图像并使用选定的模型进行目标检测
+- **视频检测**：上传视频并使用选定的模型进行目标检测
+- **检测参数配置**：配置置信度阈值、IoU 阈值和类别过滤等参数
+- **结果可视化**：显示检测结果，包括边界框、类别标签和置信度
+- **结果下载**：下载检测结果图像或视频
+![模型验证](%E4%BB%8B%E7%BB%8Dimages/4%E9%AA%8C%E8%AF%81%E5%8A%9F%E8%83%BD.png)
+
+![验证结果](%E4%BB%8B%E7%BB%8Dimages/%E9%AA%8C%E8%AF%81%E6%95%88%E6%9E%9C.png)
+
+#### 1.2.6 图像处理功能
+- **图像预处理**：可以调整大小、去噪、亮度和对比度、锐化
+- **图像分析**：上传图像进行质量分析
+- **数据增强** ：可倍数扩展数据集图片，具备水平和垂直翻转、旋转、添加噪声、亮度和对比度变化、透视变换功能
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/%E5%9B%BE%E5%83%8F%E5%A4%84%E7%90%86.png)
+
+#### 1.2.7 视频处理功能
+- **提取帧**：上传视频并按照指定间隔提取帧。
+- **场景检测**：上传视频进行场景变化检测。
+- **运动检测**：上传视频进行运动检测。
+- **实时检测**：使用模型对视频或摄像头进行实时目标检测。具备报警区域绘制、报警项目自定义、运动轨迹追踪、运动轨迹预测等功能。
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/%E6%91%84%E5%83%8F%E5%A4%B4%E6%88%96%E8%A7%86%E9%A2%91.png)
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/%E5%A4%9A%E7%9B%AE%E6%A0%87%E6%8A%A5%E8%AD%A6.png)
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/%E6%8A%A5%E8%AD%A6.png)
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/%E6%8A%A5%E8%AD%A6%E5%8E%86%E5%8F%B2.png)
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/%E8%BD%A8%E8%BF%B9%E5%92%8C%E9%A2%84%E6%B5%8B2.png)
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/%E8%BD%A8%E8%BF%B9%E5%92%8C%E9%A2%84%E6%B5%8B.png)
+
+#### 1.2.8 目标追踪(20250827功能暂时关闭）
+
+技术实现流程：
+
+1、**输入处理**：从摄像头获取视频帧，使用YOLO模型进行目标检测
+
+2、**特征提取**：裁剪检测到的目标区域、使用带有CBAM的特征提取器提取特征的Transformer编码器增强特征
+
+3、**目标匹配**：预测轨迹的下一个位置、使用交叉注意力计算当前检测与现有轨迹的相似度、结合IOU和特征相似度进行匹配
+
+4、**轨迹更新**：更新匹配的轨迹、创建新的轨迹、管理未匹配的轨迹
+
+5、**结果可视化**：绘制检测框和追踪框、显示目标ID和类别、绘制运动轨迹
+
+
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/transformer%E8%BF%BD%E8%B8%AA.png)
+
+![输入图片说明](%E4%BB%8B%E7%BB%8Dimages/transformer%E5%8D%95%E7%9B%AE%E6%A0%87%E8%BF%BD%E8%B8%AA.png)
+
+## 2 目录结构
 
 ```
-浏览器点击菜单
-  → main.js loadPage() 从 <template> 加载页面片段
-  → 用户操作触发 JS 模块 (如 training-manager.js)
-  → fetch() 调用 /api/xxx 接口
-  → endpoints/xxx.py 路由处理（认证中间件 deps.py）
-  → services/xxx_service.py 业务逻辑
-  → crud/xxx.py 数据库操作
-  → models/xxx.py ORM 模型 → PostgreSQL
-  → 返回 JSON → JS 模块渲染 UI
+Myolotrain/
+├── app/                        # 应用程序代码
+│   ├── api/                    # API 端点
+│   │   ├── endpoints/          # API 路由处理函数
+│   │   └── api.py              # API 路由注册
+│   ├── core/                   # 核心配置
+│   │   └── config.py           # 应用程序配置
+│   ├── crud/                   # 数据库 CRUD 操作
+│   │   ├── crud_dataset.py     # 数据集 CRUD
+│   │   ├── crud_model.py       # 模型 CRUD
+│   │   ├── crud_training.py    # 训练任务 CRUD
+│   │   └── crud_detection_task.py# 检测任务 CRUD
+│   ├── db/                     # 数据库连接
+│   │   ├── init_db.py          # 数据库初始化
+│   │   └── session.py          # 数据库会话
+│   ├── models/                 # 数据库模型
+│   │   ├── dataset.py          # 数据集模型
+│   │   ├── model.py            # 模型模型
+│   │   ├── training_task.py    # 训练任务模型
+│   │   └── detection_task.py   # 检测任务模型
+│   ├── patches/                # 环境文件
+│   │   ├── torch_load_path.py  # torch导入环境
+│   ├── schemas/                # Pydantic 模式
+│   │   ├── dataset.py          # 数据集模式
+│   │   ├── model.py            # 模型模式
+│   │   ├── training.py         # 训练任务模式
+│   │   └── detection.py        # 检测任务模式
+│   ├── services/               # 业务逻辑
+│   │   ├── dataset_service.py  # 数据集服务
+│   │   ├── model_service.py    # 模型服务
+│   │   ├── training_service.py # 训练服务
+│   │   ├── detection_service.py# 检测服务
+│   │   ├── process_monitor.py  # 进程监控服务
+│   │   └── tensorboard_service.py # TensorBoard 服务
+│   │   └── upload_service.py   # 上传服务
+│   ├── static/                 # 静态文件
+│   │   ├── css/                # CSS 样式
+│   │   ├── js/                 # JavaScript 脚本
+│   │   ├── uploads/            # 上传文件临时存储
+│   │   ├── datasets/           # 数据集存储
+│   │   ├── models/             # 模型存储（  :star: 训练生成的所有文件存储，包括模型文件）
+│   │   └── results/            # 检测结果存储
+│   └── main.py                 # 应用程序入口点
+├── logs/                       # 日志文件
+│   └── tensorboard/            # TensorBoard 日志（ :star: 训练过程日志）
+├── datasets_import/            # 数据集导入目录（存在这里的数据集可以通过文件导入，不需要压缩）
+├── config.yaml                 # 配置文件
+├── create_example_dataset.py   # 创建示例数据集脚本
+├── dataset.py                  # 数据集处理脚本
+├── detect.py                   # 检测脚本
+├── docker-compose.yml          # Docker Compose 配置
+├── Dockerfile                  # Docker 配置
+├── init_db.py                  # 数据库初始化脚本
+├── README.md                   # 项目说明
+├── requirements.txt            # 依赖项
+├── run.py                      # 运行脚本（主程序运行脚本）
+├── setup_venv.bat              # Windows 虚拟环境设置脚本
+├── setup_venv.py               # 虚拟环境设置脚本
+├── setup_venv.sh               # Linux 虚拟环境设置脚本
+├── start.py                    # 启动脚本（ :boom: 此启动脚本作为初始化功能，会重置数据库，请谨慎操作）
+└── train.py                    # 训练脚本（独立的训练脚本）
 ```
 
-### 关键设计
 
-- **SPA 模板切换**：`index.html` 内嵌 21 个 `<template>` 标签，`main.js` 的 `loadPage()` 按 `data-page` 属性将模板内容注入 `#page-content`，无需后端模板引擎
-- **异步任务处理**：训练与检测为长时间任务，通过 `process_monitor` 后台线程追踪进程状态，前端 `polling_manager.js` 轮询更新
-- **TensorBoard 集成**：`tensorboard_service.py` 以子进程方式启动 TensorBoard（端口 6006），通过反向代理嵌入前端 iframe
-- **多算力抽象**：`training_service.py` 根据设备类型选择 CUDA / NPU / CPU 后端，`ascend_service.py` 封装昇腾 NPU 交互
-- **安全认证**：JWT 令牌（`python-jose`）+ bcrypt 密码哈希（`passlib`），`deps.py` 提供 `get_current_user` 依赖注入
-- **PyTorch 兼容补丁**：`patches/torch_load_patch.py` 强制 `weights_only=False` 加载模型，兼容不同 torch 版本的 safe globals 差异
 
----
+## 3 系统要求
 
-## 目录结构
+- **操作系统**：Windows 10/11、Linux（Ubuntu 18.04+）或macOS
+- **Python**：Python 3.12或更高版本
+- **数据库**：PostgreSQL 12或更高版本
+- **硬件**：
+  - CPU：建议4核心以上
+  - 内存：建议8GB RAM以上
+  - 存储：至少10GB可用空间
+  - GPU：支持CUDA的NVIDIA GPU（推荐，但不是必需）
 
-```
-TrainEye/
-├── app/                            # 应用主代码
-│   ├── api/                        # API 层
-│   │   ├── api.py                  # 路由注册（聚合所有 endpoint）
-│   │   ├── deps.py                 # 依赖注入（认证、数据库会话）
-│   │   └── endpoints/              # 路由处理函数（17 个）
-│   │       ├── annotation.py       #   在线标注
-│   │       ├── auth.py             #   认证登录
-│   │       ├── comparison.py       #   模型对比测试
-│   │       ├── datasets.py         #   数据集管理
-│   │       ├── detection.py        #   模型检测
-│   │       ├── models.py           #   模型管理
-│   │       ├── monitoring.py       #   系统监控
-│   │       ├── opencv.py           #   图像处理
-│   │       ├── sam3.py             #   SAM3 分割
-│   │       ├── settings.py         #   系统设置
-│   │       ├── streaming.py        #   流媒体
-│   │       ├── sync_detection.py   #   同步检测
-│   │       ├── tools.py            #   工具接口
-│   │       ├── tracking.py         #   目标追踪
-│   │       ├── training.py         #   训练管理
-│   │       └── video.py            #   视频处理
-│   ├── core/                       # 核心配置
-│   │   └── config.py               #   应用配置（Pydantic Settings + .env）
-│   ├── crud/                       # 数据库 CRUD 操作
-│   │   ├── base.py                 #   基础 CRUD 泛型
-│   │   ├── crud_annotation.py      #   标注项目 CRUD
-│   │   ├── crud_dataset.py         #   数据集 CRUD
-│   │   ├── crud_detection_task.py  #   检测任务 CRUD
-│   │   ├── crud_model.py           #   模型 CRUD
-│   │   ├── crud_training_task.py   #   训练任务 CRUD
-│   │   └── user.py                 #   用户 CRUD
-│   ├── db/                         # 数据库连接
-│   │   ├── init_db.py              #   建表与初始化（含 admin 用户）
-│   │   └── session.py              #   SQLAlchemy 引擎与会话
-│   ├── models/                     # 数据库模型（SQLAlchemy ORM）
-│   │   ├── annotation.py           #   标注项目
-│   │   ├── dataset.py              #   数据集
-│   │   ├── detection_task.py       #   检测任务
-│   │   ├── model.py                #   模型
-│   │   ├── training_task.py        #   训练任务
-│   │   └── user.py                 #   用户
-│   ├── nn/                         # 神经网络模块
-│   │   └── modules/                #   追踪算法（Transformer + CBAM）
-│   ├── patches/                    # 环境兼容补丁
-│   │   └── torch_load_patch.py     #   torch 加载补丁（weights_only=False）
-│   ├── schemas/                    # Pydantic 请求/响应模式
-│   │   ├── annotation.py
-│   │   ├── dataset.py
-│   │   ├── detection_task.py
-│   │   ├── model.py
-│   │   ├── training_task.py
-│   │   └── user.py
-│   ├── services/                   # 业务逻辑层（13 个服务）
-│   │   ├── annotation_service.py   #   标注服务
-│   │   ├── ascend_service.py       #   华为昇腾 NPU 服务
-│   │   ├── dataset_service.py      #   数据集服务
-│   │   ├── detection_service.py    #   检测服务
-│   │   ├── model_service.py        #   模型服务（含剪枝、导出）
-│   │   ├── monitoring_service.py   #   系统监控服务
-│   │   ├── opencv_service.py       #   图像处理服务
-│   │   ├── process_monitor.py      #   进程监控服务
-│   │   ├── stream_service.py       #   流媒体服务
-│   │   ├── tensorboard_service.py  #   TensorBoard 服务
-│   │   ├── tracking_service.py     #   目标追踪服务
-│   │   ├── training_service.py     #   训练服务（核心）
-│   │   └── upload_service.py       #   上传与清理服务
-│   ├── static/                     # 前端静态文件
-│   │   ├── css/                    #   样式（style/monitoring/annotation/alert）
-│   │   ├── js/                     #   JS 模块（29 个）
-│   │   ├── libs/                   #   第三方库（tabler/jquery/chart/bootstrap-icons）
-│   │   ├── uploads/                #   上传临时存储
-│   │   ├── datasets/               #   数据集存储
-│   │   ├── models/                 #   模型与训练产物存储
-│   │   └── results/                #   检测结果存储
-│   ├── templates/                  # 页面模板片段
-│   ├── utils/                      # 通用工具函数
-│   └── main.py                     # FastAPI 应用入口
-├── logs/                           # 运行日志
-│   └── tensorboard/                #   TensorBoard 训练日志
-├── datasets_import/                # 数据集导入目录（目录导入方式的数据源）
-├── models/                         # 预训练模型（yolov8n.pt / yolo11n.pt）
-├── tools/                          # 运维脚本（26 个，密码重置/数据修复/模型注册等）
-├── tests/                          # 测试
-├── .env                            # 环境变量配置
-├── config.yaml                     # 配置文件
-├── docker-compose.yml              # Docker Compose（CPU）
-├── docker-compose-gpu.yml          # Docker Compose（GPU）
-├── Dockerfile                      # Docker 镜像（CPU）
-├── Dockerfile.gpu                  # Docker 镜像（GPU）
-├── requirements.txt                # Python 依赖
-├── run.py                          # 启动脚本（常规启动，保留数据）
-├── start.py                        # 启动脚本（初始化启动，会重置数据库）
-├── setup_venv.py                   # 虚拟环境创建脚本
-├── setup_venv.sh                   # Linux/macOS 激活脚本
-├── 启动.bat                         # Windows 一键启动
-└── README.md                       # 项目说明
-```
+## 4 快速开始
 
----
+### 4.1 Windows安装（推荐）
 
-## 技术栈
+1. **安装PostgreSQL**
+   - 从[PostgreSQL官网](https://www.postgresql.org/download/windows/)下载并安装PostgreSQL
+   - 安装过程中设置用户名为`postgres`，密码为`postgres`
+   - 确保PostgreSQL服务已启动
 
-### 后端
+- **操作系统**：Windows 10/11、Linux（Ubuntu 18.04+）或 macOS
+- **Python**：Python 3.12
+- **数据库**：PostgreSQL 12 或更高版本
+- **硬件**：
+  - CPU：建议 4 核心以上
+  - 内存：建议 8GB RAM以上
+  - 存储：至少 10GB 可用空间
+  - GPU：支持 CUDA 的 NVIDIA GPU（推荐，但不是必需）
 
-| 分类 | 技术 | 说明 |
-|---|---|---|
-| Web 框架 | FastAPI + Uvicorn | 高性能异步 Web 框架 |
-| ORM | SQLAlchemy 2.0 | 数据库 ORM |
-| 数据库 | PostgreSQL 12+ | 关系型数据存储 |
-| 数据验证 | Pydantic 2.0 + pydantic-settings | 请求/响应模式与配置管理 |
-| 认证 | python-jose (JWT) + passlib (bcrypt) | 令牌认证与密码哈希 |
-| AI 引擎 | Ultralytics >= 8.3.237 | YOLOv8/11/26 + SAM3 |
-| 深度学习 | PyTorch 2.6.0 (CUDA 12.6) | GPU 训练后端 |
-| 模型剪枝 | torch-pruning >= 1.6.1 | 结构化/非结构化剪枝 |
-| 模型导出 | onnx + onnxslim | ONNX 格式导出与优化 |
-| 训练监控 | TensorBoard >= 2.20.0 | 训练指标可视化 |
-| GPU 监控 | nvitop + nvidia-ml-py | NVIDIA GPU 状态监控 |
-| 系统监控 | psutil | CPU/内存/磁盘监控 |
-| 昇腾 NPU | torch_npu + acl | 华为昇腾算力支持（仅 Linux）|
-| 图像处理 | OpenCV (opencv-python) | 图像预处理与增强 |
-| SAM3 依赖 | timm >= 1.0.24 | SAM3 模型依赖 |
 
-### 前端
+2. **安装Python**
+   - 从[Python官网](https://www.python.org/downloads/)下载并安装Python 3.12或更高版本
+   - 安装时勾选"Add Python to PATH"选项
 
-| 分类 | 技术 | 说明 |
-|---|---|---|
-| UI 框架 | Tabler 1.4（基于 Bootstrap 5.3.7）| 管理后台 UI 设计系统 |
-| DOM 操作 | jQuery | AJAX 与 DOM 交互 |
-| 图标 | Bootstrap Icons | 矢量图标库 |
-| 图表 | Chart.js | 数据可视化 |
-| 架构 | 静态 HTML + `<template>` SPA | 无构建工具，无前端框架 |
-
----
-
-## 快速开始
-
-### 环境要求
-
-- **Python** 3.12
-- **PostgreSQL** 12+
-- **PyTorch** 2.6.0 + CUDA 12.6（GPU 环境）或 CPU 版本
-- **操作系统**：Windows 10/11、Linux（Ubuntu 18.04+）、macOS
-
-### 三步启动（手动）
-
-1. **准备数据库** — 启动 PostgreSQL，创建数据库 `yolov8_platform`，用户 `postgres`，密码 `postgres`
-
-2. **安装依赖** —
-   ```bash
-   python3.12 -m venv venv
-   source venv/bin/activate        # Linux/macOS
-   # venv\Scripts\activate         # Windows
-   pip install -r requirements.txt
-   # GPU 环境单独安装 torch（参考 PyTorch 官网）
-   # pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu126
+3. **获取项目**
+   - 使用Git克隆项目或下载项目压缩包并解压
+   ```
+   git clone https://gitee.com/rock_kim/Myolotrain.git
+   cd Myolotrain
    ```
 
-3. **启动服务** —
+4. **启动系统**
+   - 使用管理员权限运行`启动.bat`
+   - 注意：请保持命令窗口打开，否则系统将停止运行
+
+5. **访问系统**
+   - 打开浏览器访问 http://localhost:8000
+
+### 4.2 Docker部署
+
+1. 从 [Python 官网](https://www.python.org/downloads/) 下载并安装 Python 3.12
+2. 安装时勾选"Add Python to PATH"选项
+
+
+1. **安装Docker和Docker Compose**
+   - 安装[Docker](https://docs.docker.com/get-docker/)
+   - 安装[Docker Compose](https://docs.docker.com/compose/install/)
+
+2. **CPU版本部署**
    ```bash
-   python run.py
+   docker-compose up -d
    ```
-   浏览器访问 http://localhost:8000 ，使用 `admin / admin@123` 登录。
 
-> `run.py` 为常规启动（保留数据）；`start.py` 为初始化启动（**会重置数据库**，谨慎使用）。
+3. **GPU版本部署**
+   - 确保已安装[NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html)
+   ```bash
+   docker-compose -f docker-compose-gpu.yml up -d
+   ```
 
-### 配置文件
+4. **访问系统**
+   - Web界面: http://localhost:8000
+   - TensorBoard: http://localhost:6006
 
-数据库等配置通过 `.env` 文件管理：
+## 5 GPU设置
 
-```env
-POSTGRES_SERVER=localhost
-POSTGRES_USER=postgres
-POSTGRES_PASSWORD=postgres
-POSTGRES_DB=yolov8_platform
-```
+本项目支持使用NVIDIA GPU加速训练过程。默认配置适用于CUDA 12.6，如果您使用不同版本的CUDA，请按照以下步骤操作：
 
----
+### 5.1 CUDA 12.6设置（默认）
 
-## 部署方式
-
-### Docker 部署
+如果torch相关依赖安装失败，请手动安装：
 
 ```bash
-# CPU 版本
-docker-compose up -d
-
-# GPU 版本（需先安装 NVIDIA Container Toolkit）
-docker-compose -f docker-compose-gpu.yml up -d
+# Windows环境示例
+pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu126
 ```
 
-部署后访问：
-- Web 界面：http://localhost:8000
-- TensorBoard：http://localhost:6006
+### 5.2 其他CUDA版本
 
-### Windows 一键启动
+如果您使用其他CUDA版本，请根据您的版本安装对应的PyTorch：
 
-管理员权限运行 `启动.bat`，脚本自动创建虚拟环境、安装依赖、启动服务。
+1. 访问[PyTorch官网](https://pytorch.org/get-started/locally/)选择适合您CUDA版本的安装命令
+2. 手动下载对应版本的whl文件进行安装
 
-详细 Docker 部署参见 `DOCKER_DEPLOYMENT.md`，GPU 配置参见 `GPU_SETUP.md`。
+### 5.3 验证GPU设置
 
----
+使用以下Python代码验证PyTorch是否能够检测到GPU：
 
-## 常见问题
+```python
+import torch
 
-<details>
-<summary>已安装 CUDA 但新建训练任务无法识别 GPU</summary>
+print(f"PyTorch版本: {torch.__version__}")
+print(f"CUDA是否可用: {torch.cuda.is_available()}")
 
-检查是否使用项目的虚拟环境，Python / CUDA / torch 版本是否适配。建议按 CUDA 版本找适配的 torch 版本，再按 torch 版本选择 Python。
-</details>
+if torch.cuda.is_available():
+    print(f"CUDA版本: {torch.version.cuda}")
+    print(f"GPU数量: {torch.cuda.device_count()}")
+    for i in range(torch.cuda.device_count()):
+        print(f"GPU {i}: {torch.cuda.get_device_name(i)}")
+```
 
-<details>
-<summary>有其他平台标注了一半的数据，想继续标注</summary>
+1. 安装 Python 和开发工具
+   ```
+   sudo apt install python3.12 python3.12-dev python3.12-venv python3-pip
+   ```
 
-标注格式仅支持 txt 格式，须严格遵循最新标准（如 OBB 旋转框仅支持 4 点 8 数值）。新建 `images`、`labels` 目录和 `classes.txt`（一行一个类别，顺序与已标注一致），压缩成 ZIP 上传在线标注，勾选【导入原标注】。导入后检查类别顺序是否正确。
-</details>
 
-<details>
-<summary>torch 相关依赖安装失败</summary>
+## 6 使用指南
 
-访问 [PyTorch 官网](https://pytorch.org/get-started/locally/) 选择对应 CUDA 版本的安装命令。手动下载地址：https://download.pytorch.org/whl/cu126 （cu126 代表 CUDA 12.6）。whl 文件名中 cp312 代表 Python 3.12。CPU 环境无需 CUDA 相关安装。
-</details>
+### 6.1 数据集管理
 
-<details>
-<summary>TensorBoard 无法生成训练日志文件</summary>
+#### 6.1.1 数据集准备
 
-确保 Ultralytics 版本 >= 8.3.191，并手动启用 TensorBoard：`yolo settings tensorboard=True`。
-</details>
+准备YOLO格式的数据集，目录结构如下：
 
----
+```
+dataset/
+├── classes.txt           # 类别名称文件
+├── train/
+│   ├── images/           # 训练图像
+│   └── labels/           # 训练标签
+├── val/
+│   ├── images/           # 验证图像
+│   └── labels/           # 验证标签
+└── test/                 # 可选
+    ├── images/           # 测试图像
+    └── labels/           # 测试标签
+```
 
-## 许可证
+#### 6.1.2 数据集导入方式
 
-本项目采用 **AGPL-3.0** 协议，详情见 [LICENSE](LICENSE)。
+- **ZIP上传**：将数据集打包为ZIP文件，在Web界面中点击"添加数据集"上传
+- **服务器数据集**：点击"服务器数据集"按钮，选择服务器上的数据集文件夹，可选择是否验证
 
-训练与推理功能依赖 [Ultralytics](https://github.com/ultralytics/ultralytics)（AGPL-3.0），使用本项目产生的商业纠纷或侵权行为与本项目开发者无关，请自行承担法律风险，并遵循 Ultralytics 的开源协议。
+#### 6.1.3 数据集分割
+
+系统支持将数据集自动分割为训练集、验证集和测试集：
+
+1. 在数据集列表页面选择"分割数据集"
+2. 设置训练集、验证集和测试集的比例
+3. 点击"确定"执行分割
+
+### 6.2 模型管理
+
+- **上传模型**：支持上传预训练的YOLOv8模型（.pt文件）
+- **模型列表**：查看所有可用的模型，包括预训练模型和训练生成的模型
+- **模型详情**：查看模型的详细信息，包括模型类型、任务类型和来源
+
+### 6.3 训练管理
+
+#### 6.3.1 创建训练任务
+
+1. 在Web界面中点击"创建训练任务"
+2. 选择数据集和预训练模型（可选）
+3. 设置训练参数：
+   - 批次大小、学习率、训练轮数
+   - 图像大小（支持矩形训练模式）
+   - 硬件资源配置（CPU/GPU、内存限制）
+4. 点击"开始训练"
+
+#### 6.3.2 训练监控
+
+- 实时监控训练进度，包括损失曲线和指标
+- 通过TensorBoard可视化训练过程
+- 查看、暂停和取消训练任务
+
+### 6.4 模型测试
+
+- **图像检测**：上传图像并使用选定的模型进行目标检测
+- **视频检测**：上传视频并使用选定的模型进行目标检测
+- **检测参数配置**：配置置信度阈值、IoU阈值和类别过滤等参数
+- **结果可视化**：显示检测结果，包括边界框、类别标签和置信度
+- **结果下载**：下载检测结果图像或视频
+
+## 7 注意事项
+
+1. **数据集格式**：
+   - 上传数据集建议使用classes.txt格式，每个类别名称一行
+   - 必须有yaml或者classes.txt文件，如果没有yaml文件，系统会根据classes.txt自动生成
+   - 压缩为zip格式，并确保文件在根目录（不得有高一层的总目录）
+
+2. **图像尺寸**：
+   - 图片尺寸尽量一致，建议为640×640（YOLO官方默认尺寸）
+   - 如果使用非固定比例图像，请选择"矩形训练模式"并输入图片长宽
+   - 考虑训练步长问题，建议宽为8的倍数
+
+3. **预训练模型**：
+   - 建议自行下载预训练模型，如果没有系统将自动下载，但速度较慢
+
+4. **GPU训练**：
+   - 确保已正确安装CUDA和PyTorch
+   - 如遇到内存不足错误，可减小批量大小或设置合理的GPU显存限制
+
+## 8 故障排除
+
+### 8.1 数据库连接问题
+
+- 确保PostgreSQL服务正在运行
+- 检查数据库连接参数是否正确
+- 尝试手动连接数据库以验证凭据
+- 修改配置文件以调整数据库连接参数主要是两个文件，`config.py`和`init_db.py`
+### 8.2 模型训练问题
+
+- 检查数据集格式是否正确
+- 确保有足够的磁盘空间和内存
+- 查看训练日志以获取详细错误信息
+
+### 8.3 Web服务器问题
+
+- 检查端口8000是否被占用
+- 确保已安装所有依赖项
+- 查看应用程序日志以获取详细错误信息
+
+### 8.4 TensorBoard问题
+
+- 检查端口6006是否被占用
+- 确保TensorBoard已正确安装
+- 尝试手动启动TensorBoard以验证配置
+
+
+## 9 未来计划
+
+
+
+## 10 贡献
+
+欢迎贡献代码、报告问题或提出改进建议。请通过以下方式参与项目：
+
+1. Fork项目
+2. 创建您的特性分支 (`git checkout -b feature/amazing-feature`)
+3. 提交您的更改 (`git commit -m 'Add some amazing feature'`)
+4. 推送到分支 (`git push origin feature/amazing-feature`)
+5. 打开Pull Request
+
+## 11 许可证
+
+本项目采用AGPL-3.0 协议许可证 - 详情请参见LICENSE文件
+
+## 12 知识产权声明
+1. 训练功能依赖 [Ultralytics YOLOv8/v11](https://github.com/ultralytics/ultralytics)，其使用 **AGPL-3.0 协议**  
+2. 本平台不承担用户违反第三方协议的责任  

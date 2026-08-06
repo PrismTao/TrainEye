@@ -1,5 +1,4 @@
 import logging
-from fastapi import HTTPException
 from sqlalchemy import create_engine, event
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
@@ -35,9 +34,6 @@ def get_db():
     db = SessionLocal()
     try:
         yield db
-    except HTTPException:
-        # 业务异常（认证/权限/路由等）非数据库错误，原样抛出避免误记日志
-        raise
     except Exception as e:
         # 根据DEBUG模式决定是否输出完整错误堆栈
         # 在生产模式下只输出错误摘要，不输出完整堆栈

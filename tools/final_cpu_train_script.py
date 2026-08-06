@@ -49,7 +49,7 @@ def main():
         force_cpu()
         
         # 设置字体路径，避免下载 Arial Unicode 字体
-        font_path = r'D:\项目开发\TrainEye\app\static\fonts\Arial.Unicode.ttf'
+        font_path = r'D:\项目开发\Myolotrain\app\static\fonts\Arial.Unicode.ttf'
 
         # 设置硬件资源限制
         device_type = 'cpu'
@@ -75,12 +75,12 @@ def main():
 
         # 设置参数
         model_type = 'yolov8n'
-        dataset_yaml = r'D:\项目开发\TrainEye\datasets_import\门窗检测\dataset.yaml'
+        dataset_yaml = r'D:\项目开发\Myolotrain\datasets_import\门窗检测\dataset.yaml'
         epochs = 5  # 用户选择的训练轮数
         batch_size = 16
         img_size = 640
         rect = False
-        output_dir = r'D:\项目开发\TrainEye\app\static\models\training_6a1741ee-b8e0-402b-9342-0f84a10b6076'
+        output_dir = r'D:\项目开发\Myolotrain\app\static\models\training_6a1741ee-b8e0-402b-9342-0f84a10b6076'
         model_file = r'models\yolov8n.pt'
 
         # 检查模型文件是否存在

@@ -20,13 +20,12 @@ services:
       retries: 5
 
   web:
-    #build:
-    #  context: .
-    image: myolotrain-web:latest
+    build:
+      context: .
     container_name: yolov8_web
     ports:
-      - "9000:8000"
-      - "7006:6006"
+      - "8000:8000"
+      - "6006:6006"
     depends_on:
       db:
           condition: service_healthy

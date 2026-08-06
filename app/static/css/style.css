@@ -1,6 +1,40 @@
-/* 全局字体 */
+/* 全局样式 */
 body {
     font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    background-color: #f8f9fa;
+}
+
+/* 导航栏样式 */
+.navbar-brand {
+    font-weight: bold;
+}
+
+/* 表格样式 */
+.table {
+    background-color: white;
+    border-radius: 5px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.table th {
+    background-color: #f1f1f1;
+}
+
+/* 卡片样式 */
+.card {
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    border-radius: 5px;
+}
+
+/* 按钮样式 */
+.btn-primary {
+    background-color: #0d6efd;
+    border-color: #0d6efd;
+}
+
+.btn-primary:hover {
+    background-color: #0b5ed7;
+    border-color: #0a58ca;
 }
 
 /* 进度条样式 */
@@ -11,21 +45,21 @@ body {
 
 /* 上传进度容器样式 */
 .progress-container {
-    background-color: var(--tblr-bg-surface, #f8f9fa);
+    background-color: #f8f9fa;
     border-radius: 5px;
     padding: 15px;
     margin-top: 15px;
-    border: 1px solid var(--tblr-border-color, #dee2e6);
+    border: 1px solid #dee2e6;
 }
 
 .progress-status {
     font-weight: 500;
-    color: var(--tblr-body-color, #495057);
+    color: #495057;
 }
 
 .progress-details {
     margin-top: 8px;
-    color: var(--tblr-secondary, #6c757d);
+    color: #6c757d;
 }
 
 .cancel-upload {
@@ -68,4 +102,11 @@ body {
     bottom: 0;
     background: transparent;
     z-index: 1;
+}
+
+/* 响应式调整 */
+@media (max-width: 768px) {
+    .container {
+        padding: 0 15px;
+    }
 }

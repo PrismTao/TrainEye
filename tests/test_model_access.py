@@ -3,7 +3,7 @@ import sys
 import traceback
 
 def check_model_file():
-    model_path = r'd:\项目开发\TrainEye\models\yolov8n.pt'
+    model_path = r'd:\项目开发\Myolotrain\models\yolov8n.pt'
     
     print(f'当前工作目录: {os.getcwd()}')
     print(f'检查模型文件: {model_path}')

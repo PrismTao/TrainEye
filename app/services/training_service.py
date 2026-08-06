@@ -8,10 +8,6 @@ import uuid
 import json
 import threading
 import torch
-# 兼容性: torch.serialization.add_safe_globals 在 torch 2.4+ 才引入
-# macOS Intel 最高仅支持 torch 2.2.2, 项目实际使用 weights_only=False 加载模型, 此处设为 no-op
-if not hasattr(torch.serialization, 'add_safe_globals'):
-    torch.serialization.add_safe_globals = lambda x: None
 import psutil
 from datetime import datetime
 from pathlib import Path
@@ -50,11 +46,9 @@ except AttributeError:
 # 使用Python解释器运行yolo模块，确保使用虚拟环境中的ultralytics
 try:
     subprocess.run(['yolo', 'settings', 'tensorboard=true'], check=True)
-except (subprocess.CalledProcessError, FileNotFoundError, OSError) as e:
-    # FileNotFoundError/OSError: yolo CLI 不在 PATH 中（venv 未 activate）
-    # CalledProcessError: 命令执行返回非零退出码
-    # tensorboard 设置非关键功能，失败不阻断启动
+except subprocess.CalledProcessError as e:
     print(f"警告: 设置TensorBoard时出错: {e}")
+    # 继续执行，即使设置失败
 
 # 导入可能需要的PyTorch和Ultralytics模型类
 try:

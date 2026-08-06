@@ -1,5 +1,5 @@
 // 验证状态标签和进度条的更改
-console.log('验证TrainEye标注页面的状态标签和进度条更改...');
+console.log('验证Myolotrain标注页面的状态标签和进度条更改...');
 
 // 模拟状态类和文本函数测试
 function testStatusLabels() {
@@ -83,7 +83,7 @@ function runTests() {
     testImageBadges();
     
     console.log('\n验证完成！更改已应用并通过基本测试。');
-    console.log('请在浏览器中打开TrainEye应用程序，检查在线标注页面的进度条对齐和状态标签显示是否正常。');
+    console.log('请在浏览器中打开Myolotrain应用程序，检查在线标注页面的进度条对齐和状态标签显示是否正常。');
 }
 
 // 运行测试

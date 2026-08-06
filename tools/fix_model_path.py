@@ -2,8 +2,8 @@ import os
 import shutil
 import sys
 
-source_path = r'd:\项目开发\TrainEye\yolo11n.pt'
-dest_dir = r'd:\项目开发\TrainEye\models'
+source_path = r'd:\项目开发\Myolotrain\yolo11n.pt'
+dest_dir = r'd:\项目开发\Myolotrain\models'
 dest_path = os.path.join(dest_dir, 'yolov8n.pt')
 
 print(f'源文件路径: {source_path}')
