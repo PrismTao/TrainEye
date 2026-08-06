@@ -233,16 +233,35 @@ function startCameraTracking() {
     try {
         console.log('开始摄像头追踪');
 
+        const _confSlider = document.getElementById('camera-conf-threshold');
+        const _confValue = document.getElementById('camera-conf-value');
+        if (_confSlider && _confValue) {
+            _confSlider.addEventListener('input', function() {
+                _confValue.textContent = parseFloat(this.value).toFixed(2);
+            });
+        }
+
+        const _iouSlider = document.getElementById('camera-iou-threshold');
+        const _iouValue = document.getElementById('camera-iou-value');
+        if (_iouSlider && _iouValue) {
+            _iouSlider.addEventListener('input', function() {
+                _iouValue.textContent = parseFloat(this.value).toFixed(2);
+            });
+        }
+
         // 检查是否已经在追踪
         if (isTracking) {
             console.log('已经在追踪中');
             return;
         }
 
-        // 获取模型ID
         const modelSelect = document.getElementById('camera-tracking-model-select');
-        const modelId = modelSelect ? modelSelect.value : 'default';
-        console.log('模型ID:', modelId);
+        const modelId = modelSelect ? modelSelect.value : '';
+
+        if (!modelId || modelId === 'default') {
+            showAlert('请先在「选择检测模型」下拉框中选择一个模型', 'warning');
+            return;
+        }
 
         // 获取追踪参数
         let confThreshold = 0.25; // 默认值
@@ -319,6 +338,21 @@ function startCameraTracking() {
 
                 // 保存流
                 cameraStream = stream;
+
+                // 填充摄像头列表（需要先获取权限才能读取 label）
+                navigator.mediaDevices.enumerateDevices().then(devices => {
+                    const videoDevices = devices.filter(d => d.kind === 'videoinput');
+                    const cameraSelect = document.getElementById('camera-select');
+                    if (cameraSelect) {
+                        cameraSelect.innerHTML = '';
+                        videoDevices.forEach((device, index) => {
+                            const option = document.createElement('option');
+                            option.value = device.deviceId;
+                            option.text = device.label || `摄像头 ${index + 1}`;
+                            cameraSelect.appendChild(option);
+                        });
+                    }
+                }).catch(err => console.warn('枚举摄像头设备失败:', err));
 
                 // 设置视频源
                 if (videoElement) {
@@ -429,26 +463,52 @@ function startCameraTracking() {
         })
         .catch(error => {
             console.error('启动摄像头追踪失败:', error);
-            
+
             // 更新追踪状态
             if (trackingStatus) {
                 trackingStatus.textContent = `启动失败: ${error.message}`;
             }
 
-            // 显示简单错误提示
-            let errorMessage = '启动摄像头追踪失败: ' + error.message;
-            showAlert(errorMessage, 'info');
-            
             // 恢复按钮状态
             const startButton = document.getElementById('start-camera-tracking');
             const stopButton = document.getElementById('stop-camera-tracking');
             if (startButton) startButton.style.display = 'inline-block';
             if (stopButton) stopButton.style.display = 'none';
-            
+
             // 停止可能已经启动的摄像头流
             if (cameraStream) {
                 cameraStream.getTracks().forEach(track => track.stop());
                 cameraStream = null;
+            }
+
+            if (error.name === 'NotAllowedError' || error.message.includes('Permission denied')) {
+                if (!window.isSecureContext) {
+                    showAlert(
+                        '<strong>摄像头权限被拒绝：非安全上下文</strong><br>' +
+                        '浏览器只允许在安全上下文（HTTPS 或 localhost）中访问摄像头。<br>' +
+                        '请通过以下地址访问：<br>' +
+                        '<code>http://localhost:' + window.location.port + '</code>',
+                        'warning', 0
+                    );
+                } else {
+                    showAlert(
+                        '<strong>摄像头权限被拒绝</strong><br>' +
+                        '请按以下步骤允许摄像头访问：<br>' +
+                        '<ol style="margin: 8px 0 8px 20px; padding: 0;">' +
+                        '<li>点击地址栏左侧的<strong>锁形图标</strong>（或感叹号）</li>' +
+                        '<li>找到「摄像头」，改为「<strong>允许</strong>」</li>' +
+                        '<li>刷新页面后重试</li>' +
+                        '</ol>' +
+                        '<small>或在浏览器设置中：chrome://settings/content/camera</small>',
+                        'warning', 0
+                    );
+                }
+            } else if (error.name === 'NotFoundError' || error.message.includes('NotFoundError')) {
+                showAlert('<strong>找不到摄像头设备</strong><br>请确认摄像头已连接并正常工作。', 'warning', 0);
+            } else if (error.name === 'NotReadableError' || error.message.includes('NotReadableError')) {
+                showAlert('<strong>摄像头被占用</strong><br>摄像头可能正在被其他应用程序使用，请关闭后重试。', 'warning', 0);
+            } else {
+                showAlert('启动摄像头追踪失败: ' + error.message, 'danger', 0);
             }
         });
 }
@@ -947,18 +1007,20 @@ function processFrame() {
             const formData = new FormData();
             formData.append('file', file);  // 使用'file'而不是'image'，与API期望一致
 
-            // 获取模型ID
             const modelSelect = document.getElementById('camera-tracking-model-select');
-            const modelId = modelSelect ? modelSelect.value : 'default';
+            const modelId = modelSelect ? modelSelect.value : '';
 
-            // 添加模型ID参数
-            if (modelId && modelId !== 'default') {
-                formData.append('model_id', modelId);
+            if (!modelId || modelId === 'default') {
+                console.warn('未选择检测模型，跳过检测');
+                return;
             }
 
-            // 添加置信度和IoU阈值参数
-            formData.append('conf_thres', 0.25);
-            formData.append('iou_thres', 0.45);
+            const confSlider = document.getElementById('camera-conf-threshold');
+            const iouSlider = document.getElementById('camera-iou-threshold');
+
+            formData.append('model_id', modelId);
+            formData.append('conf_thres', confSlider ? parseFloat(confSlider.value) : 0.25);
+            formData.append('iou_thres', iouSlider ? parseFloat(iouSlider.value) : 0.45);
 
             // 发送同步检测请求
             authenticatedFetch(`${API_BASE_URL}/sync-detection/sync-detect`, {

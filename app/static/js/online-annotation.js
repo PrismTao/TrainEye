@@ -89,6 +89,18 @@ class OnlineAnnotation {
                             // 获取项目类型显示文本
                             const projectTypeText = this.getProjectTypeText(project.project_type);
                             
+                            // 根据标注进度计算状态
+                            let statusText = '未开始';
+                            let statusClass = 'bg-secondary';
+                            
+                            if (stats.completed_images === stats.total_images && stats.total_images > 0) {
+                                statusText = '已完成';
+                                statusClass = 'bg-success';
+                            } else if (stats.completed_images > 0) {
+                                statusText = '进行中';
+                                statusClass = 'bg-warning';
+                            }
+                            
                             row.innerHTML = `
                                 <td>${project.name}</td>
                                 <td>${project.description || '-'}</td>
@@ -103,7 +115,7 @@ class OnlineAnnotation {
                                         </div>
                                     </div>
                                 </td>
-                                <td><span class="badge ${this.getStatusBadgeClass(project.status)}">${this.getStatusText(project.status)}</span></td>
+                                <td><span class="badge ${statusClass}">${statusText}</span></td>
                                 <td>
                                     <div>
                                         <a href="/static/annotation.html?project_id=${project.id}" target="_blank" class="btn btn-sm btn-primary">开始标注</a>
