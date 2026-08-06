@@ -385,8 +385,8 @@ class DetectionManager {
         const resultContainer = document.getElementById('detection-result');
         const resultContentContainer = document.getElementById('result-container');
 
-        if (!modelSelect.value || !fileInput.files[0]) {
-            showAlert('请选择模型和上传文件', 'warning');
+        if (!modelSelect.value || !fileInput.files.length) {
+            showAlert('请选择模型并上传至少一个文件', 'warning');
             return;
         }
 
@@ -395,7 +395,9 @@ class DetectionManager {
 
         const formData = new FormData();
         formData.append('model_id', modelSelect.value);
-        formData.append('file', fileInput.files[0]);
+        for (let i = 0; i < fileInput.files.length; i++) {
+            formData.append('files', fileInput.files[i]);
+        }
         formData.append('conf_thres', parseFloat(confThreshold.value));
         formData.append('iou_thres', parseFloat(iouThreshold.value));
 
@@ -485,17 +487,22 @@ class DetectionManager {
                 // 构建结果显示
                 let resultHtml = '';
 
+                // 先收集所有图片中出现过的额外字段，保证表格列一致
+                const globalExtraFields = [];
+                const globalSeen = new Set();
                 detectionResult.results.forEach(result => {
-                    const extraFields = [];
-                    const seenFields = new Set();
                     result.detections.forEach(detection => {
                         Object.keys(detection).forEach(key => {
-                            if (!['class_name', 'confidence', 'bbox', 'class_id'].includes(key) && !seenFields.has(key)) {
-                                seenFields.add(key);
-                                extraFields.push(key);
+                            if (!['class_name', 'confidence', 'bbox', 'class_id', 'id'].includes(key) && !globalSeen.has(key)) {
+                                globalSeen.add(key);
+                                globalExtraFields.push(key);
                             }
                         });
                     });
+                });
+
+                detectionResult.results.forEach(result => {
+                    const extraFields = globalExtraFields;
 
                     const fieldNames = {
                         'track_id': '追踪ID',

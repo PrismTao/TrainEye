@@ -24,12 +24,13 @@ def _parse_classes(classes_str: Optional[str]) -> Optional[List[int]]:
 @router.post("/", response_model=DetectionTask)
 async def create_detection_task(
     model_id: str = Form(...),
-    file: UploadFile = File(...),
+    files: List[UploadFile] = File(...),
     conf_thres: float = Form(0.25),
     iou_thres: float = Form(0.45),
     classes: Optional[str] = Form(None),
     algorithms: Optional[str] = Form(None),
     algorithm_params: Optional[str] = Form(None),
+    batch_size: int = Form(8),
     db: Session = Depends(get_db),
 ):
     parameters = {
@@ -57,11 +58,12 @@ async def create_detection_task(
     return await detection_service.create_detection_task(
         db=db,
         model_id=model_id,
-        file=file,
+        files=files,
         parameters=parameters,
         classes=parsed_classes,
         algorithms=parsed_algorithms,
         algorithm_params=parsed_algorithm_params,
+        batch_size=batch_size,
     )
 
 @router.get("/", response_model=List[DetectionTask])

@@ -30,11 +30,12 @@ def _parse_classes(classes_str: Optional[str]) -> Optional[List[int]]:
 @router.post("/sync-detect")
 async def sync_detect(
     model_id: str = Form(...),
-    file: UploadFile = File(...),
+    files: List[UploadFile] = File(...),
     conf_thres: float = Form(0.25),
     iou_thres: float = Form(0.45),
     task: str = Form("detect"),
     classes: Optional[str] = Form(None),
+    batch_size: int = Form(8),
     db: Session = Depends(get_db),
 ):
     if task not in _VALID_TASKS:
@@ -52,11 +53,14 @@ async def sync_detect(
         temp_dir = settings.UPLOADS_DIR / f"temp_{task_id}"
         os.makedirs(temp_dir, exist_ok=True)
 
-        file_extension = Path(file.filename).suffix if file.filename else ".jpg"
-        temp_path = temp_dir / f"temp{file_extension}"
-        with open(temp_path, "wb") as buffer:
-            content = await file.read()
-            buffer.write(content)
+        temp_paths = []
+        for idx, f in enumerate(files):
+            ext = Path(f.filename).suffix if f.filename else ".jpg"
+            path = temp_dir / f"temp_{idx}{ext}"
+            with open(path, "wb") as buffer:
+                content = await f.read()
+                buffer.write(content)
+            temp_paths.append(str(path))
 
         from ultralytics import YOLO
         import torch
@@ -68,20 +72,25 @@ async def sync_detect(
 
         all_detections, inference_time, _ = _run_inference(
             yolo_model=yolo_model,
-            image_path=str(temp_path),
+            image_paths=temp_paths,
             conf_thres=conf_thres,
             iou_thres=iou_thres,
             task_type=task,
             device=device,
             classes=parsed_classes,
+            batch_size=batch_size,
         )
 
         all_results = []
         for detections in all_detections:
             all_results.extend(detections)
 
+        for p in temp_paths:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
         try:
-            os.remove(temp_path)
             os.rmdir(temp_dir)
         except OSError:
             pass
@@ -91,6 +100,7 @@ async def sync_detect(
             "count": len(all_results),
             "inference_time_ms": inference_time,
             "task_type": task,
+            "image_count": len(files),
         }
 
     except HTTPException:

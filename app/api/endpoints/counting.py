@@ -138,7 +138,7 @@ def _run_counting(
 
         all_detections, inference_time, _ = _run_inference(
             yolo_model=yolo_model,
-            image_path=str(temp_path),
+            image_paths=str(temp_path),
             conf_thres=conf_thres,
             iou_thres=iou_thres,
             task_type="detect",

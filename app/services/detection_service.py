@@ -6,7 +6,7 @@ import sys
 import time
 import json
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional, Tuple, Union
 
 from fastapi import UploadFile, HTTPException, BackgroundTasks
 from sqlalchemy.orm import Session
@@ -31,24 +31,26 @@ def _bbox_iou(box1: List[float], box2: List[float]) -> float:
 
 def _run_inference(
     yolo_model,
-    image_path: str,
+    image_paths: Union[str, List[str]],
     conf_thres: float = 0.25,
     iou_thres: float = 0.45,
     task_type: str = "detect",
     device: str = "cpu",
     classes: Optional[List[int]] = None,
+    batch_size: int = 8,
 ) -> Tuple[List[List[dict]], float, list]:
     """
-    纯推理函数：执行 YOLO 推理，返回标准化检测结果和推理时间。
+    纯推理函数：执行 YOLO 推理，支持单张或批量图片。
 
     Args:
         yolo_model: 已加载的 YOLO 模型
-        image_path: 图片路径
+        image_paths: 图片路径（单个字符串/Path 或路径列表）
         conf_thres: 置信度阈值
         iou_thres: IoU 阈值
         task_type: 任务类型 (detect/segment/obb/pose)
         device: 推理设备 (cuda/cpu)
         classes: 类别过滤，None 表示不过滤
+        batch_size: 批量推理大小，超过时分批调用 YOLO 避免 OOM
 
     Returns:
         tuple: (all_detections, inference_time_ms, raw_results)
@@ -57,73 +59,40 @@ def _run_inference(
     """
     import numpy as np
 
-    # 执行检测并捕获输出
-    def _run_detection_with_capture():
+    # 统一为字符串列表
+    if isinstance(image_paths, (str, Path)):
+        image_paths = [str(image_paths)]
+    else:
+        image_paths = [str(p) for p in image_paths]
+
+    all_raw_results: list = []
+    total_inference_time = 0.0
+
+    # 分批推理：YOLO 原生支持传入路径列表进行 batch inference
+    for i in range(0, len(image_paths), batch_size):
+        batch = image_paths[i:i + batch_size]
+
         old_stdout, old_stderr = sys.stdout, sys.stderr
-        stdout_buffer = io.StringIO()
-        stderr_buffer = io.StringIO()
+        stdout_buffer, stderr_buffer = io.StringIO(), io.StringIO()
         try:
             sys.stdout, sys.stderr = stdout_buffer, stderr_buffer
-            results = yolo_model(
-                str(image_path),
+            start_time = time.time()
+            batch_results = yolo_model(
+                batch,
                 conf=conf_thres,
                 iou=iou_thres,
                 device=device,
-                verbose=True,
+                verbose=False,
                 classes=classes,
             )
-            stdout_str = stdout_buffer.getvalue()
-            stderr_str = stderr_buffer.getvalue()
-            return results, stdout_str + stderr_str
+            total_inference_time += (time.time() - start_time) * 1000
         finally:
             sys.stdout, sys.stderr = old_stdout, old_stderr
 
-    results, output_log = _run_detection_with_capture()
+        all_raw_results.extend(batch_results)
 
-    # 如果输出日志为空，使用回退方法测量时间
-    if not output_log.strip():
-        start_time = time.time()
-        results = yolo_model(
-            str(image_path),
-            conf=conf_thres,
-            iou=iou_thres,
-            device=device,
-            verbose=False,
-            classes=classes,
-        )
-        execution_time = (time.time() - start_time) * 1000
-        output_log = (
-            f"image 1/1 {image_path}: 480x640 1 object, {execution_time:.1f}ms\n"
-            f"Speed: 1.0ms preprocess, {execution_time:.1f}ms inference, "
-            f"1.0ms postprocess per image at shape (1, 3, 480, 640)\n"
-        )
-
-    # 从输出日志中提取推理时间
-    inference_time = 0.0
-    inference_matches = re.findall(r"(\d+(?:\.\d+)?)ms\s+inference", output_log)
-    if inference_matches:
-        try:
-            inference_time = float(inference_matches[-1])
-        except (ValueError, IndexError):
-            inference_time = 0.0
-    else:
-        speed_match = re.search(
-            r"Speed:.*?(\d+(?:\.\d+)?)ms\s+inference", output_log
-        )
-        if speed_match:
-            try:
-                inference_time = float(speed_match.group(1))
-            except (ValueError, IndexError):
-                inference_time = 0.0
-        else:
-            speed_match2 = re.search(
-                r"preprocess,\s*(\d+(?:\.\d+)?)ms\s+inference", output_log
-            )
-            if speed_match2:
-                try:
-                    inference_time = float(speed_match2.group(1))
-                except (ValueError, IndexError):
-                    inference_time = 0.0
+    inference_time = round(total_inference_time, 1)
+    results = all_raw_results
 
     # 标准化检测结果
     all_detections: List[List[dict]] = []
@@ -223,11 +192,12 @@ def _run_inference(
 async def create_detection_task(
     db: Session,
     model_id: str,
-    file: UploadFile,
+    files: List[UploadFile],
     parameters: Dict[str, Any],
     classes: Optional[List[int]] = None,
     algorithms: Optional[List[str]] = None,
     algorithm_params: Optional[Dict[str, Any]] = None,
+    batch_size: int = 8,
 ) -> DetectionTask:
     """
     Create a new detection task
@@ -240,30 +210,42 @@ async def create_detection_task(
             detail="Model not found",
         )
 
-    # Validate file type - allow image and video files
+    # Validate file types
     allowed_image_extensions = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".tif", ".webp"}
     allowed_video_extensions = {".mp4", ".avi", ".mov", ".mkv"}
-    file_extension = Path(file.filename).suffix.lower()
-    if file_extension not in allowed_image_extensions and file_extension not in allowed_video_extensions:
+
+    file_extensions = []
+    for f in files:
+        ext = Path(f.filename).suffix.lower() if f.filename else ""
+        file_extensions.append(ext)
+        if ext not in allowed_image_extensions and ext not in allowed_video_extensions:
+            raise HTTPException(
+                status_code=400,
+                detail=f"不支持的文件类型: {ext}. 只允许上传图片 ({', '.join(allowed_image_extensions)}) 或视频 ({', '.join(allowed_video_extensions)}) 文件",
+            )
+
+    is_video = file_extensions[0] in allowed_video_extensions
+    if is_video and len(files) > 1:
         raise HTTPException(
             status_code=400,
-            detail=f"不支持的文件类型: {file_extension}. 只允许上传图片 ({', '.join(allowed_image_extensions)}) 或视频 ({', '.join(allowed_video_extensions)}) 文件",
+            detail="视频推理只支持单个文件上传",
         )
 
-    # Generate unique ID for the detection task
     task_id = str(uuid.uuid4())
-
-    # Create input and output directories
     input_dir = settings.UPLOADS_DIR / task_id
     output_dir = settings.RESULTS_DIR / task_id
     os.makedirs(input_dir, exist_ok=True)
     os.makedirs(output_dir, exist_ok=True)
 
-    # Save the uploaded file
-    input_path = input_dir / f"input{file_extension}"
-    with open(input_path, "wb") as buffer:
-        content = await file.read()
-        buffer.write(content)
+    input_paths = []
+    for idx, (f, ext) in enumerate(zip(files, file_extensions)):
+        path = input_dir / f"input_{idx}{ext}"
+        with open(path, "wb") as buffer:
+            content = await f.read()
+            buffer.write(content)
+        input_paths.append(path)
+
+    input_path = input_paths[0]
 
     # Create detection task with all required fields
     obj_in_data = {
@@ -277,8 +259,7 @@ async def create_detection_task(
     # 使用 create_with_fields 方法创建完整的记录
     db_task = detection_task.create_with_fields(db, obj_in=obj_in_data)
 
-    # 视频文件走视频推理管线
-    if file_extension in allowed_video_extensions:
+    if is_video:
         return await _create_video_detection_task(
             db, db_task, db_model, input_path, output_dir, parameters, classes, task_id,
             algorithms=algorithms, algorithm_params=algorithm_params,
@@ -299,12 +280,13 @@ async def create_detection_task(
 
         all_detections, inference_time, raw_results = _run_inference(
             yolo_model=yolo_model,
-            image_path=str(input_path),
+            image_paths=[str(p) for p in input_paths],
             conf_thres=parameters.get("conf_thres", 0.25),
             iou_thres=parameters.get("iou_thres", 0.45),
             task_type=db_model.task or "detect",
             device=device,
             classes=classes,
+            batch_size=batch_size,
         )
 
         if algorithms:
@@ -321,8 +303,9 @@ async def create_detection_task(
                 algo_instances.append(algorithm_class())
 
             for i, json_results in enumerate(all_detections):
-                frame = cv2.imread(str(input_path))
+                frame = cv2.imread(str(input_paths[i]) if i < len(input_paths) else str(input_path))
                 for algo_instance in algo_instances:
+                    algo_instance.reset()
                     algo_output = algo_instance.process(
                         frame, json_results, **(algorithm_params or {})
                     )
@@ -436,7 +419,7 @@ async def _create_video_detection_task(
                     # 推理
                     all_detections, inference_time, raw_results = _run_inference(
                         yolo_model=yolo_model,
-                        image_path=str(temp_frame_path),
+                        image_paths=str(temp_frame_path),
                         conf_thres=parameters.get("conf_thres", 0.25),
                         iou_thres=parameters.get("iou_thres", 0.45),
                         task_type=db_model.task or "detect",
