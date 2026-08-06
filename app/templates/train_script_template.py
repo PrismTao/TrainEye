@@ -26,6 +26,8 @@ print("[CPU CONFIG] cores: " + str(cpu_cores))
 os.environ['ULTRALYTICS_SKIP_DOWNLOAD'] = '1'
 # 禁用AMP检查
 os.environ['ULTRALYTICS_SKIP_AMP_CHECK'] = '1'
+# 启用TensorBoard日志（必须在ultralytics导入前设置）
+os.environ['ULTRALYTICS_TENSORBOARD'] = '1'
 
 # 设置多进程启动方法，确保与Windows兼容[主进程与子进程混乱，修改测试]
 # import torch
@@ -213,9 +215,6 @@ def main():
             'amp': False,   # 禁用自动混合精度，避免下载额外模型
             'task': '{}'  # 任务类型: detect, segment, pose, obb
         }}
-
-        # 设置环境变量，确保TensorBoard日志写入到正确的位置
-        os.environ['ULTRALYTICS_TENSORBOARD'] = '1'
 
         # 设置Ultralytics的数据集目录为当前项目目录
         import json

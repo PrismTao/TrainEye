@@ -1423,6 +1423,12 @@ class AnnotationTool {
     
     updateImageList() {
         const imageListContainer = document.getElementById('image-list');
+
+        // 移除旧的滚动监听器，防止累积导致筛选失效
+        if (this.renderVisibleItems) {
+            imageListContainer.removeEventListener('scroll', this.renderVisibleItems);
+        }
+
         imageListContainer.innerHTML = '';
         
         // 应用筛选条件
@@ -2324,7 +2330,7 @@ class AnnotationTool {
         this.offsetY = Math.max(-maxOffsetY, Math.min(maxOffsetY, this.offsetY));
     }
     
-    startDrawing(e) {
+    async startDrawing(e) {
         console.log('开始绘制，当前工具:', this.currentTool);
         // 使用通用坐标转换方法
         const { x: canvasX, y: canvasY } = this.getCanvasCoordinates(e);
@@ -2370,7 +2376,7 @@ class AnnotationTool {
                     }
                     
                     // 检查是否点击了现有关键点标注的矩形框
-                    const clickedBox = this.keypointsTool.getBoxOnlyAtPosition(canvasX, canvasY);
+                    const clickedBox = await this.keypointsTool.getBoxOnlyAtPosition(canvasX, canvasY);
                     if (clickedBox) {
                         this.selectedAnnotation = clickedBox;
                         this.updateAnnotationList();
@@ -3372,7 +3378,8 @@ class AnnotationTool {
         const alertDiv = document.createElement('div');
         alertDiv.className = `alert ${alertClass} alert-dismissible fade show position-fixed`;
         alertDiv.style.top = '20px';
-        alertDiv.style.right = '20px';
+        alertDiv.style.left = '50%';
+        alertDiv.style.transform = 'translateX(-50%)';
         alertDiv.style.zIndex = '9999';
         alertDiv.style.minWidth = '200px';
         alertDiv.style.maxWidth = '400px';

@@ -1338,35 +1338,71 @@ class OnlineAnnotation {
 
     // 导出为数据集
     exportToDataset(projectId) {
-        const datasetName = prompt('请输入数据集名称:');
-        if (!datasetName) {
-            return;
-        }
-        
-        const datasetDescription = prompt('请输入数据集描述(可选):') || '';
-        
-        const formData = new FormData();
-        formData.append('dataset_name', datasetName);
-        formData.append('dataset_description', datasetDescription);
-        
-        authenticatedFetch(`${API_URL}/annotation/projects/${projectId}/export-to-dataset`, {
-            method: 'POST',
-            body: formData
-        })
-        .then(response => {
-            if (!response.ok) {
-                return response.json().then(err => { throw new Error(err.detail || '导出失败'); });
+        const modalTitle = document.querySelector('.modal-title');
+        const modalBody = document.querySelector('.modal-body');
+        const modalSubmit = document.getElementById('modalSubmit');
+
+        modalTitle.textContent = '导出为数据集';
+
+        modalBody.innerHTML = `
+            <form id="export-dataset-form">
+                <div class="mb-3">
+                    <label for="export-dataset-name" class="form-label">数据集名称</label>
+                    <input type="text" class="form-control" id="export-dataset-name" placeholder="请输入数据集名称" required>
+                </div>
+                <div class="mb-3">
+                    <label for="export-dataset-description" class="form-label">数据集描述（可选）</label>
+                    <textarea class="form-control" id="export-dataset-description" rows="3" placeholder="请输入数据集描述"></textarea>
+                </div>
+            </form>
+        `;
+
+        modalSubmit.textContent = '导出';
+        modalSubmit.onclick = () => {
+            const datasetName = document.getElementById('export-dataset-name').value.trim();
+            if (!datasetName) {
+                showAlert('请输入数据集名称', 'warning');
+                return;
             }
-            return response.json();
-        })
-        .then(data => {
-            showAlert(data.message || '导出为数据集成功', 'success');
-            console.log('Dataset ID:', data.dataset_id);
-        })
-        .catch(error => {
-            console.error('Error exporting to dataset:', error);
-            showAlert('导出为数据集失败: ' + error.message, 'danger');
-        });
+            const datasetDescription = document.getElementById('export-dataset-description').value.trim();
+
+            const formData = new FormData();
+            formData.append('dataset_name', datasetName);
+            formData.append('dataset_description', datasetDescription);
+
+            modalSubmit.disabled = true;
+            modalSubmit.textContent = '导出中...';
+
+            authenticatedFetch(`${API_URL}/annotation/projects/${projectId}/export-to-dataset`, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => {
+                if (!response.ok) {
+                    return response.json().then(err => { throw new Error(err.detail || '导出失败'); });
+                }
+                return response.json();
+            })
+            .then(data => {
+                showAlert(data.message || '导出为数据集成功', 'success');
+                console.log('Dataset ID:', data.dataset_id);
+                const modalElement = document.getElementById('mainModal');
+                const bsModal = bootstrap.Modal.getInstance(modalElement);
+                if (bsModal) bsModal.hide();
+            })
+            .catch(error => {
+                console.error('Error exporting to dataset:', error);
+                showAlert('导出为数据集失败: ' + error.message, 'danger');
+            })
+            .finally(() => {
+                modalSubmit.disabled = false;
+                modalSubmit.textContent = '导出';
+            });
+        };
+
+        const modalElement = document.getElementById('mainModal');
+        const modal = new bootstrap.Modal(modalElement);
+        modal.show();
     }
 
     // 获取状态文本

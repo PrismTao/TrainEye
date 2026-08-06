@@ -198,7 +198,7 @@ class KeypointsTool {
     }
 
     // 开始关键点标注
-    startAnnotation(e) {
+    async startAnnotation(e) {
         // 使用通用坐标转换方法
         const { x: canvasX, y: canvasY } = this.annotationTool.getCanvasCoordinates(e);
         
@@ -256,7 +256,7 @@ class KeypointsTool {
             }
             
             // 如果点击了关键点框内部，添加新关键点
-            const clickedBoxOnly = this.getBoxOnlyAtPosition(canvasX, canvasY);
+            const clickedBoxOnly = await this.getBoxOnlyAtPosition(canvasX, canvasY);
             if (clickedBoxOnly) {
                 // 在该框内添加新关键点
                 this.annotationTool.selectedAnnotation = clickedBoxOnly;
@@ -365,49 +365,92 @@ class KeypointsTool {
     }
     
     // 获取指定位置的矩形框（仅矩形框，不包括关键点）
-    getBoxOnlyAtPosition(x, y) {
+    async getBoxOnlyAtPosition(x, y) {
         // 获取所有重叠的框
         const boxes = this.getBoxesAtPosition(x, y);
-        
+
         // 如果有多个框重叠，提示用户选择
         if (boxes.length > 1) {
-            // 简单实现：返回第一个框，实际应用中可以显示选择界面
-            return this.promptUserForBoxSelection(boxes);
+            return await this.promptUserForBoxSelection(boxes);
         }
-        
+
         // 如果只有一个框，直接返回
         return boxes.length > 0 ? boxes[0] : null;
     }
     
     // 提示用户选择矩形框
-    promptUserForBoxSelection(boxes) {
+    async promptUserForBoxSelection(boxes) {
         if (boxes.length === 0) return null;
-        
-        // 如果只有一个框，直接返回
-        if (boxes.length === 1) {
-            return boxes[0];
-        }
-        
-        // 显示选择界面
-        const boxInfo = boxes.map((box, index) => {
-            const className = this.annotationTool.projectData.classes[box.class_id] || '未知';
-            return `${index + 1}. ${className} (关键点: ${box.keypoints ? box.keypoints.length : 0}个)`;
-        }).join('\n');
-        
-        const choice = prompt(`发现多个重叠的标注框:\n${boxInfo}\n\n请输入选择的框编号 (1-${boxes.length})，或点击取消选择最近的框:`);
-        
-        if (choice === null || choice === '') {
-            // 如果用户取消或输入为空，返回最近的框（最后一个）
-            return boxes[boxes.length - 1];
-        }
-        
-        const index = parseInt(choice) - 1;
-        if (index >= 0 && index < boxes.length) {
-            return boxes[index];
-        } else {
-            // 如果输入无效，返回最近的框
-            return boxes[boxes.length - 1];
-        }
+        if (boxes.length === 1) return boxes[0];
+
+        return new Promise((resolve) => {
+            const modalId = 'boxSelectionModal';
+            let existing = document.getElementById(modalId);
+            if (existing) existing.remove();
+
+            const optionsHtml = boxes.map((box, index) => {
+                const className = this.annotationTool.projectData.classes[box.class_id] || '未知';
+                const kpCount = box.keypoints ? box.keypoints.length : 0;
+                return `
+                    <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" data-index="${index}">
+                        <div>
+                            <span class="badge bg-blue-lt text-blue me-2">${index + 1}</span>
+                            ${className}
+                        </div>
+                        <span class="text-muted small">关键点: ${kpCount}个</span>
+                    </button>
+                `;
+            }).join('');
+
+            const modalHtml = `
+                <div class="modal fade" id="${modalId}" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content">
+                            <div class="modal-header">
+                                <h5 class="modal-title">
+                                    <span class="icon icon-info-circle text-blue me-2"></span>
+                                    发现多个重叠的标注框
+                                </h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                            </div>
+                            <div class="modal-body">
+                                <p class="text-muted mb-3">请选择要操作的标注框：</p>
+                                <div class="list-group">
+                                    ${optionsHtml}
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消（选择最近的框）</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+            const modalElement = document.getElementById(modalId);
+            const bsModal = new bootstrap.Modal(modalElement);
+
+            let resolved = false;
+
+            modalElement.querySelectorAll('[data-index]').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    resolved = true;
+                    const index = parseInt(btn.dataset.index);
+                    bsModal.hide();
+                    resolve(boxes[index]);
+                });
+            });
+
+            modalElement.addEventListener('hidden.bs.modal', () => {
+                modalElement.remove();
+                if (!resolved) {
+                    resolve(boxes[boxes.length - 1]);
+                }
+            });
+
+            bsModal.show();
+        });
     }
     
     // 添加关键点
