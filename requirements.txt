@@ -1,12 +1,10 @@
 # =============================================
 # 深度学习框架
 # =============================================
-# macOS Intel (x86_64): PyTorch 最高 2.2.2, torchvision 0.17.2, torchaudio 2.2.2
-# macOS Apple Silicon / Linux / Windows: 可安装 PyTorch 2.3+
-# pip install torch torchvision torchaudio
-torch>=2.2.0
-torchvision>=0.17.0
-torchaudio>=2.2.0
+# pip install torch torchvision torchaudio，macbook intel芯片需要屏蔽下面三行，手动安装
+torch>=2.6.0
+torchvision>=0.21.0
+torchaudio>=2.6.0
 
 #华为昇腾需要单独安装：
 #torch_npu

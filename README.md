@@ -1,4 +1,4 @@
-# TrainEye — YOLO 视觉模型训练平台
+# TrainEye - YOLO 视觉模型训练平台
 
 基于 Web 的 YOLO 视觉模型全流程管理平台，覆盖数据标注、数据集管理、模型训练、推理测试、图像/视频处理的一站式工作流。支持目标检测、实例分割、OBB 旋转框、Pose 关键点四类视觉任务，兼容 NVIDIA GPU、华为昇腾 NPU 与 CPU 三种算力后端。
 
@@ -6,8 +6,14 @@
 > - 训练流程与断点续训机制优化
 > - 在线标注与数据集管理能力增强
 > - 推理模块重构，支持对比与后处理算法
-> - UI/UX 重新设计，更名为 YOLOTrainer
-> 
+> - 用户认证授权系统与操作审计
+> - 算法注册表抽象层，追踪/计数算法可选可扩展
+> - 模型缓存管理器，GPU 内存自动释放
+> - SSE 流式实时检测，告别逐帧重复加载
+> - 高级数据增强（CutMix / MixUp / Mosaic）集成到增强管线
+> - 模型分析增强：FLOPs 计算、瓶颈层分析、ONNX 模型压缩
+> - UI/UX 重新设计，更名为 TrainEye
+>
 > 感谢原作者的开源贡献。
 
 
@@ -29,12 +35,16 @@
 ## 核心特性
 
 - **四类视觉任务**：目标检测（detect）、实例分割（segment）、OBB 旋转框（obb）、Pose 关键点（pose）
-- **全流程覆盖**：在线标注 → 数据集管理 → 模型训练 → 推理测试 → 模型剪枝/导出
+- **全流程覆盖**：在线标注 -> 数据集管理 -> 模型训练 -> 推理测试 -> 模型剪枝/导出/分析
 - **AI 辅助标注**：SAM3 分割（点选/框选/文本提示）+ 现有模型自动标注
 - **多算力后端**：NVIDIA GPU（CUDA 12.6）、华为昇腾 NPU（torch_npu）、CPU
 - **实时监控**：TensorBoard 训练可视化 + 系统资源监控（GPU/CPU/内存/进程）
 - **流媒体推理**：RTSP/RTMP/HTTP/摄像头实时检测，含报警区域、轨迹追踪、轨迹预测
-- **多用户支持**：JWT 认证 + 用户权限管理
+- **算法插件化**：算法注册表抽象层（`AlgorithmBase` + `AlgorithmRegistry`），追踪/计数算法在推理界面可选可扩展
+- **模型缓存**：LRU 缓存管理器，模型只加载一次，GPU 内存自动释放，SSE 流式检测零重复加载
+- **高级数据增强**：CutMix / MixUp / Mosaic 集成到数据集增强管线，支持标签自动合并
+- **模型分析**：参数量 / FLOPs / 瓶颈层 / 参数分布 / ONNX 压缩
+- **多用户支持**：JWT 认证 + RBAC 角色控制 + 操作审计日志
 - **跨平台部署**：Windows、Linux、Docker（CPU/GPU 镜像）
 
 ---
@@ -93,8 +103,9 @@ dataset/
 |---|---|
 | 模型上传 | 上传 `.pt` 预训练模型或训练产出的模型 |
 | 模型列表 | 查看所有模型，含类型、任务类型、来源（预训练/训练产出）|
-| 模型剪枝 | 支持非结构化剪枝与自定义结构化剪枝（依赖 torch-pruning）|
-| 模型导出 | 导出为 ONNX 等格式（依赖 onnx/onnxslim）|
+| 模型剪枝 | 支持非结构化剪枝（L1/随机/幅度）与结构化剪枝（依赖 torch-pruning）|
+| 模型导出 | 导出为 ONNX 格式，集成 onnxslim 自动压缩，返回压缩率 |
+| 模型分析 | 参数量、FLOPs（thop）、瓶颈层 Top-3、参数分布、内存预估 |
 | 引用保护 | 删除模型前校验是否被训练任务引用 |
 
 ### 4. 训练管理
@@ -108,6 +119,7 @@ dataset/
 | 算力后端 | NVIDIA GPU（CUDA）、华为昇腾 NPU（torch_npu）、CPU |
 | 训练监控 | TensorBoard 实时可视化损失曲线与指标（端口 6006）|
 | 任务管理 | 查看、暂停、取消训练任务，支持继续训练（断点恢复）|
+| 断点恢复 | `resume_training` 补全监控线程，训练状态实时更新；日志编码统一 UTF-8 |
 | 训练日志 | 训练日志在线查看与下载 |
 | 模型版本 | 支持 YOLOv8 / YOLO11 / YOLO26 训练（Ultralytics >= 8.3.237）|
 
@@ -118,9 +130,12 @@ dataset/
 | 能力 | 说明 |
 |---|---|
 | 图像检测 | 上传图像，选择模型进行目标检测 |
-| 视频检测 | 上传视频，选择模型进行逐帧检测 |
-| 检测参数 | 置信度阈值、IoU 阈值、类别过滤 |
-| 对比测试 | 选择两个同类型模型对同一数据检测并对比结果 |
+| 批量检测 | 单次请求支持多图片上传检测 |
+| 视频检测 | 上传视频，后台线程逐帧检测，支持算法后处理 |
+| SSE 流式检测 | RTSP/RTMP/HTTP/摄像头实时检测，Server-Sent Events 长连接，模型只加载一次 |
+| 检测参数 | 置信度阈值、IoU 阈值、类别过滤（按类别 ID 筛选）|
+| 算法选择 | 检测界面可选算法（追踪/计数），算法参数动态传参 |
+| 对比测试 | 选择两个同类型模型并行检测并对比结果（IoU 重叠率、耗时差异、批量文件）|
 | 结果下载 | 下载检测结果图像或视频 |
 
 ### 6. 图像处理
@@ -130,8 +145,9 @@ dataset/
 | 能力 | 说明 |
 |---|---|
 | 图像预处理 | 调整大小、去噪、亮度/对比度调整、锐化 |
-| 质量分析 | 上传图像进行质量评估 |
+| 质量分析 | 上传图像进行质量评估（模糊检测、过曝检测、欠曝检测）|
 | 数据增强 | 倍数扩展数据集图片：水平/垂直翻转、旋转、添加噪声、亮度对比度变化、透视变换 |
+| 高级增强 | CutMix（随机裁剪混合）、MixUp（图像叠加）、Mosaic（四图拼接），标签自动合并 |
 
 ### 7. 视频处理
 
@@ -142,22 +158,20 @@ dataset/
 | 提取帧 | 按指定间隔从视频中提取帧，支持下载/预览/删除缓存 |
 | 场景检测 | 视频场景变化检测 |
 | 运动检测 | 视频运动目标检测 |
-| 实时检测 | 流媒体实时目标检测，支持 RTSP/RTMP/HTTP/摄像头 |
+| 实时检测 | SSE 流式实时目标检测，支持 RTSP/RTMP/HTTP/摄像头，模型缓存零重复加载 |
 | 报警功能 | 自定义报警区域绘制、报警项目配置、报警历史记录 |
 | 轨迹功能 | 运动轨迹追踪、轨迹预测 |
 
 ### 8. 目标追踪
 
-基于 Transformer + CBAM 注意力机制的多目标追踪算法。
-
-> 注：此模块自 20250827 起暂时关闭，算法实现保留在 `app/nn/modules/`。
+基于 Transformer + CBAM 注意力机制的多目标追踪算法，通过算法注册表集成到推理流程。
 
 技术流程：
-1. **输入处理** — 从视频帧中用 YOLO 模型检测目标
-2. **特征提取** — 裁剪目标区域，经 CBAM 增强的 Transformer 编码器提取特征
-3. **目标匹配** — 预测轨迹下一位置，交叉注意力计算检测与轨迹相似度，结合 IOU 与特征相似度匹配
-4. **轨迹更新** — 更新匹配轨迹、创建新轨迹、管理未匹配轨迹
-5. **结果可视化** — 绘制检测框/追踪框、显示目标 ID 与类别、绘制运动轨迹
+1. **输入处理** - 从视频帧中用 YOLO 模型检测目标
+2. **特征提取** - 裁剪目标区域，经 CBAM 增强的 Transformer 编码器提取特征
+3. **目标匹配** - 预测轨迹下一位置，交叉注意力计算检测与轨迹相似度，结合 IOU 与特征相似度匹配
+4. **轨迹更新** - 更新匹配轨迹、创建新轨迹、管理未匹配轨迹
+5. **结果可视化** - 绘制检测框/追踪框、显示目标 ID 与类别、绘制运动轨迹
 
 ### 9. 用户管理
 
@@ -166,7 +180,9 @@ dataset/
 | 能力 | 说明 |
 |---|---|
 | 用户 CRUD | 创建、查看、编辑、删除用户 |
-| 权限控制 | 管理员/普通用户角色区分 |
+| 权限控制 | 管理员/普通用户角色区分（RBAC）|
+| 操作审计 | 审计中间件记录用户操作行为，审计日志查询（仅管理员）|
+| 密码安全 | pbkdf2_sha256 哈希存储，首次登录强制改密 |
 | 默认账号 | admin / admin@123（首次登录后请修改密码）|
 
 ### 10. 设置
@@ -196,23 +212,24 @@ dataset/
 ┌─────────────────────────────────────────────────────────┐
 │                     浏览器（前端 SPA）                      │
 │  Tabler 1.4 UI + jQuery + Bootstrap Icons + Chart.js    │
-│  index.html 单页入口 · 21 个 <template> 模板 · 29 个 JS 模块  │
+│  index.html 单页入口 · 21 个 <template> 模板 · 31 个 JS 模块  │
 └────────────────────────┬────────────────────────────────┘
-                         │ HTTP / RESTful API (JSON)
+                         │ HTTP / RESTful API (JSON) + SSE
 ┌────────────────────────┴────────────────────────────────┐
 │                      FastAPI 后端                         │
 │  ┌─────────────┐  ┌──────────────┐  ┌────────────────┐  │
-│  │  API 路由层  │→ │   业务服务层   │→ │    数据访问层    │  │
+│  │  API 路由层  │-> │   业务服务层   │-> │    数据访问层    │  │
 │  │  endpoints/  │  │   services/    │  │    crud/        │  │
-│  │  17 个路由   │  │  13 个服务     │  │   7 个 CRUD     │  │
+│  │  19 个路由   │  │  16 个服务     │  │   7 个 CRUD     │  │
 │  └─────────────┘  └──────────────┘  └────────┬───────┘  │
 │                                              │           │
-│  core/config.py · patches/ · utils/ · nn/    │           │
+│  core/config.py + audit_middleware.py        │           │
+│  patches/ · utils/ · nn/ · model_cache       │           │
 └──────────────────────────────────────────────┼───────────┘
                                                │ SQLAlchemy 2.0
 ┌──────────────────────────────────────────────┼───────────┐
 │                    数据存储                    │           │
-│  PostgreSQL (7 表) · 文件系统 (datasets/models/ │           │
+│  PostgreSQL (10 表) · 文件系统 (datasets/models/ │           │
 │  uploads/results/logs)                         │           │
 └───────────────────────────────────────────────────────────┘
 ```
@@ -221,14 +238,14 @@ dataset/
 
 ```
 浏览器点击菜单
-  → main.js loadPage() 从 <template> 加载页面片段
-  → 用户操作触发 JS 模块 (如 training-manager.js)
-  → fetch() 调用 /api/xxx 接口
-  → endpoints/xxx.py 路由处理（认证中间件 deps.py）
-  → services/xxx_service.py 业务逻辑
-  → crud/xxx.py 数据库操作
-  → models/xxx.py ORM 模型 → PostgreSQL
-  → 返回 JSON → JS 模块渲染 UI
+  -> main.js loadPage() 从 <template> 加载页面片段
+  -> 用户操作触发 JS 模块 (如 training-manager.js)
+  -> authenticatedFetch() 调用 /api/xxx 接口（自动携带 JWT）
+  -> endpoints/xxx.py 路由处理（全局认证依赖 + 审计中间件）
+  -> services/xxx_service.py 业务逻辑
+  -> crud/xxx.py 数据库操作
+  -> models/xxx.py ORM 模型 -> PostgreSQL
+  -> 返回 JSON -> JS 模块渲染 UI
 ```
 
 ### 关键设计
@@ -237,7 +254,10 @@ dataset/
 - **异步任务处理**：训练与检测为长时间任务，通过 `process_monitor` 后台线程追踪进程状态，前端 `polling_manager.js` 轮询更新
 - **TensorBoard 集成**：`tensorboard_service.py` 以子进程方式启动 TensorBoard（端口 6006），通过反向代理嵌入前端 iframe
 - **多算力抽象**：`training_service.py` 根据设备类型选择 CUDA / NPU / CPU 后端，`ascend_service.py` 封装昇腾 NPU 交互
-- **安全认证**：JWT 令牌（`python-jose`）+ bcrypt 密码哈希（`passlib`），`deps.py` 提供 `get_current_user` 依赖注入
+- **安全认证**：JWT 令牌（`python-jose`）+ pbkdf2_sha256 密码哈希（`passlib`），全局认证依赖注入（15 个路由强制认证），`audit_middleware.py` 记录操作审计
+- **模型缓存管理**：`model_cache.py` LRU 缓存（最多 3 个模型），线程安全，淘汰时自动释放 GPU 内存（`del model` + `torch.cuda.empty_cache()`），11 处只读推理路径统一走缓存
+- **SSE 流式检测**：`detection.py` 的 `/stream-detect` 端点使用 Server-Sent Events，模型从缓存加载只一次，直接内存编码 base64 返回，零临时文件
+- **算法注册表**：`algorithm_registry.py` 提供 `AlgorithmBase` 抽象基类 + `AlgorithmRegistry` 单例，追踪/计数算法注册后可在推理界面选择，支持 `**kwargs` 传算法特定参数
 - **PyTorch 兼容补丁**：`patches/torch_load_patch.py` 强制 `weights_only=False` 加载模型，兼容不同 torch 版本的 safe globals 差异
 
 ---
@@ -248,15 +268,18 @@ dataset/
 TrainEye/
 ├── app/                            # 应用主代码
 │   ├── api/                        # API 层
-│   │   ├── api.py                  # 路由注册（聚合所有 endpoint）
+│   │   ├── api.py                  # 路由注册（聚合所有 endpoint，全局认证依赖）
 │   │   ├── deps.py                 # 依赖注入（认证、数据库会话）
-│   │   └── endpoints/              # 路由处理函数（17 个）
+│   │   └── endpoints/              # 路由处理函数（19 个）
+│   │       ├── algorithms.py       #   算法列表
 │   │       ├── annotation.py       #   在线标注
+│   │       ├── audit.py            #   审计日志
 │   │       ├── auth.py             #   认证登录
 │   │       ├── comparison.py       #   模型对比测试
+│   │       ├── counting.py         #   计数功能
 │   │       ├── datasets.py         #   数据集管理
-│   │       ├── detection.py        #   模型检测
-│   │       ├── models.py           #   模型管理
+│   │       ├── detection.py        #   模型检测（含 SSE 流式检测）
+│   │       ├── models.py           #   模型管理（含剪枝/导出/分析）
 │   │       ├── monitoring.py       #   系统监控
 │   │       ├── opencv.py           #   图像处理
 │   │       ├── sam3.py             #   SAM3 分割
@@ -268,7 +291,8 @@ TrainEye/
 │   │       ├── training.py         #   训练管理
 │   │       └── video.py            #   视频处理
 │   ├── core/                       # 核心配置
-│   │   └── config.py               #   应用配置（Pydantic Settings + .env）
+│   │   ├── config.py               #   应用配置（Pydantic Settings + .env）
+│   │   └── audit_middleware.py     #   审计中间件
 │   ├── crud/                       # 数据库 CRUD 操作
 │   │   ├── base.py                 #   基础 CRUD 泛型
 │   │   ├── crud_annotation.py      #   标注项目 CRUD
@@ -280,11 +304,14 @@ TrainEye/
 │   ├── db/                         # 数据库连接
 │   │   ├── init_db.py              #   建表与初始化（含 admin 用户）
 │   │   └── session.py              #   SQLAlchemy 引擎与会话
-│   ├── models/                     # 数据库模型（SQLAlchemy ORM）
-│   │   ├── annotation.py           #   标注项目
+│   ├── models/                     # 数据库模型（SQLAlchemy ORM，10 表）
+│   │   ├── annotation.py           #   标注项目 + 图片标注
+│   │   ├── audit_log.py            #   审计日志
 │   │   ├── dataset.py              #   数据集
 │   │   ├── detection_task.py       #   检测任务
 │   │   ├── model.py                #   模型
+│   │   ├── revoked_token.py        #   已撤销令牌
+│   │   ├── role_permission.py      #   角色权限
 │   │   ├── training_task.py        #   训练任务
 │   │   └── user.py                 #   用户
 │   ├── nn/                         # 神经网络模块
@@ -298,23 +325,26 @@ TrainEye/
 │   │   ├── model.py
 │   │   ├── training_task.py
 │   │   └── user.py
-│   ├── services/                   # 业务逻辑层（13 个服务）
+│   ├── services/                   # 业务逻辑层（16 个服务）
+│   │   ├── algorithm_registry.py   #   算法注册表（AlgorithmBase + AlgorithmRegistry）
 │   │   ├── annotation_service.py   #   标注服务
 │   │   ├── ascend_service.py       #   华为昇腾 NPU 服务
+│   │   ├── counting_service.py     #   计数服务（越线/区域计数）
 │   │   ├── dataset_service.py      #   数据集服务
-│   │   ├── detection_service.py    #   检测服务
-│   │   ├── model_service.py        #   模型服务（含剪枝、导出）
+│   │   ├── detection_service.py    #   检测服务（含视频推理、算法集成）
+│   │   ├── model_cache.py          #   模型缓存管理器（LRU + GPU 释放）
+│   │   ├── model_service.py        #   模型服务
 │   │   ├── monitoring_service.py   #   系统监控服务
-│   │   ├── opencv_service.py       #   图像处理服务
+│   │   ├── opencv_service.py       #   图像处理服务（含高级增强）
 │   │   ├── process_monitor.py      #   进程监控服务
 │   │   ├── stream_service.py       #   流媒体服务
 │   │   ├── tensorboard_service.py  #   TensorBoard 服务
 │   │   ├── tracking_service.py     #   目标追踪服务
-│   │   ├── training_service.py     #   训练服务（核心）
+│   │   ├── training_service.py     #   训练服务（核心，含断点恢复）
 │   │   └── upload_service.py       #   上传与清理服务
 │   ├── static/                     # 前端静态文件
 │   │   ├── css/                    #   样式（style/monitoring/annotation/alert）
-│   │   ├── js/                     #   JS 模块（29 个）
+│   │   ├── js/                     #   JS 模块（31 个）
 │   │   ├── libs/                   #   第三方库（tabler/jquery/chart/bootstrap-icons）
 │   │   ├── uploads/                #   上传临时存储
 │   │   ├── datasets/               #   数据集存储
@@ -327,7 +357,7 @@ TrainEye/
 │   └── tensorboard/                #   TensorBoard 训练日志
 ├── datasets_import/                # 数据集导入目录（目录导入方式的数据源）
 ├── models/                         # 预训练模型（yolov8n.pt / yolo11n.pt）
-├── tools/                          # 运维脚本（26 个，密码重置/数据修复/模型注册等）
+├── tools/                          # 运维脚本（25 个，密码重置/数据修复/模型注册等）
 ├── tests/                          # 测试
 ├── .env                            # 环境变量配置
 ├── config.yaml                     # 配置文件
@@ -354,13 +384,14 @@ TrainEye/
 |---|---|---|
 | Web 框架 | FastAPI + Uvicorn | 高性能异步 Web 框架 |
 | ORM | SQLAlchemy 2.0 | 数据库 ORM |
-| 数据库 | PostgreSQL 12+ | 关系型数据存储 |
+| 数据库 | PostgreSQL 12+ | 关系型数据存储（10 表）|
 | 数据验证 | Pydantic 2.0 + pydantic-settings | 请求/响应模式与配置管理 |
-| 认证 | python-jose (JWT) + passlib (bcrypt) | 令牌认证与密码哈希 |
+| 认证 | python-jose (JWT) + passlib (pbkdf2_sha256) | 令牌认证与密码哈希 |
 | AI 引擎 | Ultralytics >= 8.3.237 | YOLOv8/11/26 + SAM3 |
 | 深度学习 | PyTorch 2.6.0 (CUDA 12.6) | GPU 训练后端 |
 | 模型剪枝 | torch-pruning >= 1.6.1 | 结构化/非结构化剪枝 |
-| 模型导出 | onnx + onnxslim | ONNX 格式导出与优化 |
+| 模型导出 | onnx + onnxslim | ONNX 格式导出与模型压缩 |
+| 模型分析 | thop | FLOPs 计算、瓶颈层分析 |
 | 训练监控 | TensorBoard >= 2.20.0 | 训练指标可视化 |
 | GPU 监控 | nvitop + nvidia-ml-py | NVIDIA GPU 状态监控 |
 | 系统监控 | psutil | CPU/内存/磁盘监控 |
@@ -377,6 +408,7 @@ TrainEye/
 | 图标 | Bootstrap Icons | 矢量图标库 |
 | 图表 | Chart.js | 数据可视化 |
 | 架构 | 静态 HTML + `<template>` SPA | 无构建工具，无前端框架 |
+| 实时通信 | SSE (Server-Sent Events) | 流式检测实时推送 |
 
 ---
 
@@ -391,23 +423,28 @@ TrainEye/
 
 ### 三步启动（手动）
 
-1. **准备数据库** — 启动 PostgreSQL，创建数据库 `yolov8_platform`，用户 `postgres`，密码 `postgres`
+1. **准备数据库** - 启动 PostgreSQL，创建数据库 `yolov8_platform`，用户 `postgres`，密码 `postgres`
 
-2. **安装依赖** —
+2. **安装依赖** -
    ```bash
    python3.12 -m venv venv
    source venv/bin/activate        # Linux/macOS
+   
+   # 仅 macOS intel芯片 需要下面两行(因文件大小问题，上传不上去，可以到https://github.com/Kinghammer1/Pytorch-MPS-AMDGPU-Mac/releases下载)
+   pip install deploy/torch-2.6.0-cp312-cp312-macosx_11_0_x86_64.whl
+   pip install deploy/torchvision-0.21.0-cp312-cp312-macosx_11_0_x86_64.whl
+   
    # venv\Scripts\activate         # Windows
    pip install -r requirements.txt
    # GPU 环境单独安装 torch（参考 PyTorch 官网）
    # pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu126
    ```
 
-3. **启动服务** —
+3. **启动服务** -
    ```bash
    python run.py
    ```
-   浏览器访问 http://localhost:8000 ，使用 `admin / admin@123` 登录。
+   浏览器访问 http://localhost:9000 ，使用 `admin / admin@123` 登录。
 
 > `run.py` 为常规启动（保留数据）；`start.py` 为初始化启动（**会重置数据库**，谨慎使用）。
 

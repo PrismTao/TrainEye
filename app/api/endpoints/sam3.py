@@ -88,6 +88,16 @@ try:
 except ImportError:
     logger.warning("SAM3 dependencies missing. Install ultralytics>=8.3.237")
 
+# === PyTorch 版本检测 (SAM3 需要 2.6+) ===
+try:
+    _version_parts = torch.__version__.split('+')[0].split('.')
+    _torch_major, _torch_minor = int(_version_parts[0]), int(_version_parts[1])
+    TORCH_VERSION_OK = (_torch_major, _torch_minor) >= (2, 6)
+    if not TORCH_VERSION_OK:
+        logger.warning(f"SAM3 requires PyTorch 2.6+, current: {torch.__version__}")
+except Exception:
+    TORCH_VERSION_OK = False
+
 
 def get_shared_sam_model(model_path: str):
     """
@@ -130,8 +140,15 @@ def get_shared_sam_model(model_path: str):
 
 @router.get("/available")
 async def check_sam3_availability():
-    msg = f"Available on {BEST_DEVICE}" if SAM3_AVAILABLE else "Not Available"
-    return {"available": SAM3_AVAILABLE, "message": msg}
+    available = SAM3_AVAILABLE and TORCH_VERSION_OK
+    if not available:
+        if not SAM3_AVAILABLE:
+            msg = "Ultralytics 未安装"
+        else:
+            msg = f"需要 PyTorch 2.6+（当前: {torch.__version__}）"
+    else:
+        msg = f"Available on {BEST_DEVICE}"
+    return {"available": available, "message": msg}
 
 
 @router.post("/validate")
@@ -143,6 +160,9 @@ async def validate_sam3_model(
     """验证模型接口：直接检查路径，不复制"""
     if not SAM3_AVAILABLE:
         raise HTTPException(status_code=500, detail="SAM3 environment not ready")
+
+    if not TORCH_VERSION_OK:
+        return {"valid": False, "error": f"模型需要PyTorch 2.6及以上，当前版本: {torch.__version__}"}
     
     # 兼容 Linux/Windows 路径
     p = Path(model_path)
@@ -199,7 +219,10 @@ async def sam3_segmentation(
     """执行SAM3分割，返回多边形坐标"""
     if not SAM3_AVAILABLE:
         raise HTTPException(status_code=500, detail="SAM3 is not available")
-    
+
+    if not TORCH_VERSION_OK:
+        return {"success": False, "error": f"模型需要PyTorch 2.6及以上，当前版本: {torch.__version__}"}
+
     try:
         # 直接从数据库获取图片路径，避免上传
         from app.crud import image_annotation as image_crud
