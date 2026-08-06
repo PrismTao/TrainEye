@@ -76,11 +76,11 @@ def _load_yolo_model(db: Session, model_id: str):
     if not db_model:
         raise HTTPException(status_code=404, detail="Model not found")
 
-    from ultralytics import YOLO
     import torch
+    from app.services.model_cache import model_cache
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    yolo_model = YOLO(str(db_model.path))
+    yolo_model = model_cache.get_model(str(db_model.path))
     return yolo_model, device
 
 

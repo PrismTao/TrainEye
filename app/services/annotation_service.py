@@ -12,6 +12,7 @@ import uuid
 from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from PIL import Image
+from app.services.model_cache import model_cache
 
 from app.core.config import settings
 from app.crud import annotation_project, image_annotation, dataset
@@ -1433,7 +1434,7 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
                     raise HTTPException(status_code=500, detail="YOLO模型库未安装，请安装ultralytics包")
                 
                 # 加载模型
-                model = YOLO(model_path)
+                model = model_cache.get_model(model_path)
                 
                 # 进行推理
                 results = model.predict(
@@ -1646,17 +1647,9 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
                                 "height": float(height)
                             })
             
-            # 释放常规YOLO模型的资源
             if model_type != 'yoloe':
-                import gc
-                import torch
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-                if 'model' in locals():
-                    del model
                 if 'results' in locals():
                     del results
-                gc.collect()
             
             # 对所有模型的标注结果应用类别过滤
             # 确保只保留项目中预设的目标类别
@@ -1727,7 +1720,7 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
                 
                 from ultralytics import YOLO
                 logger.info(f"加载YOLOE模型: {model_path}")
-                model = YOLO(model_path)
+                model = model_cache.get_model(model_path)
                 
                 # 打印模型信息
                 logger.info(f"模型名称: {model.names}")
@@ -1800,14 +1793,8 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
                 # 无论是否有标注结果，都直接返回，不尝试PaddlePaddle
                 # 因为Ultralytics已经成功加载并处理了模型
                 
-                # 释放模型资源，避免GPU内存泄漏
-                import gc
-                import torch
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-                del model
-                del results
-                gc.collect()
+                if 'results' in locals():
+                    del results
                 
                 return annotations
                 

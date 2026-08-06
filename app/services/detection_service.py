@@ -267,16 +267,15 @@ async def create_detection_task(
 
     # 图片推理
     try:
-        from ultralytics import YOLO
         import torch
+        from app.services.model_cache import model_cache
 
         # 自动检测设备
         device = "cuda" if torch.cuda.is_available() else "cpu"
         print(f"Detection using device: {device}")
 
-        # 加载模型
-        model_path = db_model.path
-        yolo_model = YOLO(model_path)
+        # 从缓存加载模型（避免每次请求重复加载，解决视频实时检测性能退化）
+        yolo_model = model_cache.get_model(db_model.path)
 
         all_detections, inference_time, raw_results = _run_inference(
             yolo_model=yolo_model,
@@ -349,6 +348,12 @@ async def create_detection_task(
             status_code=500,
             detail=f"Detection failed: {str(e)}",
         )
+    finally:
+        import shutil
+        try:
+            shutil.rmtree(input_dir)
+        except OSError:
+            pass
 
     return db_task
 
@@ -378,11 +383,11 @@ async def _create_video_detection_task(
         db_session = SessionLocal()
         try:
             import cv2
-            from ultralytics import YOLO
             import torch
+            from app.services.model_cache import model_cache
 
             device = "cuda" if torch.cuda.is_available() else "cpu"
-            yolo_model = YOLO(str(db_model.path))
+            yolo_model = model_cache.get_model(str(db_model.path))
 
             # 算法管线（视频开始时创建，跨帧维护状态）
             algo_instances = []
@@ -507,6 +512,11 @@ async def _create_video_detection_task(
             )
             print(f"Video detection failed: {e}")
         finally:
+            try:
+                os.remove(str(input_path))
+                input_path.parent.rmdir()
+            except OSError:
+                pass
             db_session.close()
 
     # 启动后台线程

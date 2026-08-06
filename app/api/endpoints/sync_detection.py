@@ -62,11 +62,11 @@ async def sync_detect(
                 buffer.write(content)
             temp_paths.append(str(path))
 
-        from ultralytics import YOLO
         import torch
+        from app.services.model_cache import model_cache
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
-        yolo_model = YOLO(str(db_model.path))
+        yolo_model = model_cache.get_model(str(db_model.path))
 
         parsed_classes = _parse_classes(classes)
 

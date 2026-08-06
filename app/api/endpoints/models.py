@@ -11,6 +11,7 @@ import subprocess
 import shutil
 import json
 from pydantic import BaseModel
+from app.services.model_cache import model_cache
 
 from tools.import_default_models import import_default_models
 
@@ -137,7 +138,7 @@ def get_model_classes(
     
     try:
         # 加载模型获取类别
-        yolo_model = YOLO(db_model.path)
+        yolo_model = model_cache.get_model(db_model.path)
         classes = list(yolo_model.names.values())
         
         return {
@@ -271,7 +272,7 @@ async def download_model_onnx(model_id: str, db: Session = Depends(get_db)):
             try:
                 # 加载PyTorch模型
                 logger.info("正在加载YOLO模型...")
-                yolo_model = YOLO(str(model_path))
+                yolo_model = model_cache.get_model(str(model_path))
                 logger.info("YOLO模型加载成功")
                 
                 # 导出为ONNX格式到临时目录
@@ -1099,7 +1100,7 @@ def get_model_structure(
     
     try:
         # 使用YOLO加载模型
-        yolo_model = YOLO(db_model.path)
+        yolo_model = model_cache.get_model(db_model.path)
         torch_model = yolo_model.model
         torch_model.eval()  # 确保模型处于评估模式
         
@@ -1337,7 +1338,7 @@ def analyze_model(
     
     try:
         # 加载模型
-        yolo_model = YOLO(db_model.path)
+        yolo_model = model_cache.get_model(db_model.path)
         torch_model = yolo_model.model
         
         # 确保模型处于评估模式

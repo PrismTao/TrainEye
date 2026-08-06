@@ -205,6 +205,7 @@ class StreamDetector {
         this.isDetecting = false;
         this.currentStreamId = null;
         this.detectionInterval = null;
+        this.sseController = null;
         this.videoElement = null;
         this.canvasElement = null;
         this.onDetectionResult = null;
@@ -273,7 +274,11 @@ class StreamDetector {
         this.isDetecting = false;
         this.currentStreamId = null;
 
-        // 清除检测循环
+        if (this.sseController) {
+            this.sseController.abort();
+            this.sseController = null;
+        }
+
         if (this.detectionInterval) {
             window.memoryManager.clearInterval(this.detectionInterval);
             this.detectionInterval = null;
@@ -301,95 +306,74 @@ class StreamDetector {
      * @param {Object} options - 检测选项
      */
     startDetectionLoop(modelId, options) {
-        // 清除任何现有的检测循环
         if (this.detectionInterval) {
             window.memoryManager.clearInterval(this.detectionInterval);
             this.detectionInterval = null;
         }
+        if (this.sseController) {
+            this.sseController.abort();
+            this.sseController = null;
+        }
 
-        const detectFrame = async () => {
-            // 检查是否应该继续检测
-            if (!this.isDetecting || !this.currentStreamId) {
-                console.log('Stream detection stopped, exiting detection loop');
-                return;
-            }
+        const confThres = options.confThreshold || 0.25;
+        const iouThres = options.iouThreshold || 0.45;
+        const streamId = this.currentStreamId;
+        const modelIdStr = String(modelId);
+
+        this.sseController = new AbortController();
+
+        const connectSSE = async () => {
+            if (!this.isDetecting || !streamId) return;
 
             try {
-                // 获取当前帧
-                const frameUrl = this.streamManager.getFrameUrl(this.currentStreamId);
-                const response = await authenticatedFetch(frameUrl);
-                
-                // 再次检查是否应该继续检测
-                if (!this.isDetecting || !this.currentStreamId) {
-                    return;
+                const url = `/api/detection/stream-detect/${streamId}/${modelIdStr}?conf_thres=${confThres}&iou_thres=${iouThres}`;
+                const response = await authenticatedFetch(url, {
+                    signal: this.sseController.signal,
+                });
+
+                if (!response.ok) {
+                    throw new Error(`SSE connection failed: ${response.status}`);
                 }
-                
-                if (response.ok) {
-                    const blob = await response.blob();
-                    // 再次检查是否应该继续检测
-                    if (!this.isDetecting || !this.currentStreamId) {
-                        return;
-                    }
-                    
-                    const file = new File([blob], `frame_${Date.now()}.jpg`, { type: 'image/jpeg' });
 
-                    // 发送检测请求
-                    const formData = new FormData();
-                    formData.append('file', file);
-                    formData.append('model_id', modelId);
-                    formData.append('conf_thres', options.confThreshold || 0.25);
-                    formData.append('iou_thres', options.iouThreshold || 0.45);
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
 
-                    const detectionResponse = await authenticatedFetch('/api/detection/', {
-                        method: 'POST',
-                        body: formData
-                    });
+                while (this.isDetecting && this.currentStreamId === streamId) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
 
-                    // 再次检查是否应该继续检测
-                    if (!this.isDetecting || !this.currentStreamId) {
-                        return;
-                    }
+                    buffer += decoder.decode(value, { stream: true });
+                    const messages = buffer.split('\n\n');
+                    buffer = messages.pop() || '';
 
-                    if (detectionResponse.ok) {
-                        const detectionData = await detectionResponse.json();
-                        
-                        // 再次检查是否应该继续检测
-                        if (!this.isDetecting || !this.currentStreamId) {
-                            return;
-                        }
-                        
-                        if (detectionData && detectionData.id) {
-                            // 获取检测结果
-                            const resultResponse = await authenticatedFetch(`/api/detection/${detectionData.id}/result`);
-                            const resultData = await resultResponse.json();
-
-                            // 再次检查是否应该继续检测
-                            if (!this.isDetecting || !this.currentStreamId) {
+                    for (const msg of messages) {
+                        if (!msg.startsWith('data: ')) continue;
+                        try {
+                            const data = JSON.parse(msg.slice(6));
+                            if (data.error) {
+                                console.error('Stream detection error:', data.error);
                                 return;
                             }
-
-                            if (resultData.status === 'completed' && this.onDetectionResult) {
-                                this.onDetectionResult(resultData.results);
+                            if (this.onDetectionResult) {
+                                this.onDetectionResult(data);
                             }
+                        } catch (e) {
+                            console.error('Parse SSE data failed:', e);
                         }
                     }
                 }
             } catch (error) {
-                console.error('检测帧失败:', error);
-                // 即使出错也继续检测循环（除非明确停止）
-                if (this.isDetecting && this.currentStreamId) {
-                    console.log('Continuing detection despite error');
-                }
+                if (error.name === 'AbortError') return;
+                console.error('SSE connection error:', error);
             }
-            
-            // 继续检测循环（如果仍在检测中）
-            if (this.isDetecting && this.currentStreamId) {
-                this.detectionInterval = window.memoryManager.setInterval(detectFrame, 33);
+
+            if (this.isDetecting && this.currentStreamId === streamId) {
+                setTimeout(connectSSE, 1000);
             }
         };
 
-        // 设置检测间隔（约30fps）
-        this.detectionInterval = window.memoryManager.setInterval(detectFrame, 33);
+        connectSSE();
     }
 
     /**
