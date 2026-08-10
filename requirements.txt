@@ -2,9 +2,9 @@
 # 深度学习框架
 # =============================================
 # pip install torch torchvision torchaudio，macbook intel芯片需要屏蔽下面三行，手动安装
-torch>=2.6.0
-torchvision>=0.21.0
-torchaudio>=2.6.0
+#torch==2.6.0
+#torchvision==0.21.0
+#torchaudio==2.6.0
 
 #华为昇腾需要单独安装：
 #torch_npu

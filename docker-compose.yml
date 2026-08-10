@@ -22,8 +22,8 @@ services:
   web:
     #build:
     #  context: .
-    image: myolotrain-web:latest
-    container_name: yolov8_web
+    image: traineye:1.0
+    container_name: traineye
     ports:
       - "9000:8000"
       - "7006:6006"

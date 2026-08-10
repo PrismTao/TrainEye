@@ -26,6 +26,7 @@ trusted-host = pypi.tuna.tsinghua.edu.cn" > /root/.pip/pip.conf
 # 复制依赖文件并安装
 COPY requirements.txt .
 # 安装基础依赖，并添加CPU版本的onnxruntime 1.21.0
+RUN pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
 RUN pip install --no-cache-dir -r requirements.txt onnxruntime==1.21.0
 
 # 复制应用代码

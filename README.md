@@ -427,7 +427,7 @@ TrainEye/
 
 2. **安装依赖** -
    ```bash
-   python3.12 -m venv venv
+   python3 -m venv venv
    source venv/bin/activate        # Linux/macOS
    
    # 仅 macOS intel芯片 需要下面两行(因文件大小问题，上传不上去，可以到https://github.com/Kinghammer1/Pytorch-MPS-AMDGPU-Mac/releases下载)
