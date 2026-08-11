@@ -7,6 +7,7 @@ import platform
 import uuid
 import json
 import threading
+import csv
 import torch
 # 兼容性: torch.serialization.add_safe_globals 在 torch 2.4+ 才引入
 # macOS Intel 最高仅支持 torch 2.2.2, 项目实际使用 weights_only=False 加载模型, 此处设为 no-op
@@ -35,6 +36,27 @@ def is_valid_uuid(uuid_str):
     if not isinstance(uuid_str, str):
         return False
     return bool(UUID_PATTERN.match(uuid_str))
+
+
+def _check_no_running_training(db: Session, exclude_task_id: str = None):
+    """
+    全局并发训练检查：存在任意进行中状态的任务时拒绝启动新训练。
+    进行中状态 = running / training / downloading_model / pending
+    不区分 CPU/GPU（Ultralytics settings.json 并发写冲突 + Windows 进程模型问题）。
+    返回 400 + 友好提示（含进行中任务名和开始时间）。
+    """
+    running_statuses = ["running", "training", "downloading_model", "pending"]
+    query = db.query(TrainingTask).filter(TrainingTask.status.in_(running_statuses))
+    if exclude_task_id:
+        query = query.filter(TrainingTask.id != exclude_task_id)
+    running_task = query.first()
+    if running_task:
+        name = running_task.name or "(未命名)"
+        start = running_task.start_time.strftime("%Y-%m-%d %H:%M:%S") if running_task.start_time else "未知"
+        raise HTTPException(
+            status_code=400,
+            detail=f"已有训练任务正在运行（任务名：{name}，开始时间：{start}），不支持并行训练，请先停止或等待其完成后再启动新训练（含迭代训练）",
+        )
 
 
 def _monitor_training_process(db_factory, task_id: str, training_process: subprocess.Popen):
@@ -768,6 +790,11 @@ def start_training(db: Session, task_id: str) -> TrainingTask:
             detail="正在训练中",
         )
 
+    # ===== 全局并发训练检查 =====
+    # 不区分 CPU/GPU，只要存在任意进行中状态的任务即拒绝
+    # （Ultralytics settings.json 并发写冲突 + Windows DataLoader spawn 压力，与硬件无关）
+    _check_no_running_training(db, exclude_task_id=task_id)
+
     # Get model if provided
     weights_path = ""
     if db_task.model_id:
@@ -778,6 +805,12 @@ def start_training(db: Session, task_id: str) -> TrainingTask:
                 detail="模型未找到",
             )
         weights_path = db_model.path
+
+    # 迭代训练：如果任务设置了 base_weights（父任务 best.pt），优先使用它作为起始权重
+    # 注意：这是"重训"而非 resume=True，参数可自由调整
+    if getattr(db_task, 'base_weights', None) and os.path.exists(db_task.base_weights):
+        weights_path = db_task.base_weights
+        print(f"\n=== 使用迭代基础权重: {weights_path} ===")
 
     # 更新任务状态
     db_task = training_task.update(db, db_obj=db_task, obj_in={
@@ -1227,6 +1260,9 @@ def resume_training(db: Session, task_id: str) -> TrainingTask:
             status_code=400,
             detail="只有中断、失败的任务才能继续训练",
         )
+
+    # ===== 全局并发训练检查 =====
+    _check_no_running_training(db, exclude_task_id=task_id)
 
     # 检查输出目录
     if not db_task.parameters or "output_dir" not in db_task.parameters:
@@ -1703,3 +1739,170 @@ def get_training_results(db: Session, task_id: str) -> Dict[str, Any]:
             "model_path": db_model.path
         }
     }
+
+
+def get_training_metrics(db: Session, task_id: str) -> Dict[str, Any]:
+    """
+    获取训练指标数据（header-driven CSV 解析，状态门控）。
+    读取 {task.parameters["output_dir"]}/exp/results.csv，按表头解析为时间序列。
+    """
+    if not is_valid_uuid(task_id):
+        raise HTTPException(status_code=400, detail="Invalid task ID format. Expected a valid UUID.")
+
+    db_task = training_task.get(db, id=task_id)
+    if not db_task:
+        raise HTTPException(status_code=404, detail="训练任务未找到")
+
+    status = db_task.status
+    output_dir = (db_task.parameters or {}).get("output_dir")
+    if not output_dir:
+        return {"status": status, "available": False, "reason": "output_dir 未记录"}
+
+    csv_path = Path(output_dir) / "exp" / "results.csv"
+
+    # 状态门控
+    if status in ("failed", "cancelled", "pending"):
+        return {"status": status, "available": False, "reason": "任务未成功完成"}
+    if status in ("training", "running"):
+        if not csv_path.exists():
+            return {"status": status, "available": False, "reason": "训练进行中，暂无结果文件"}
+    else:  # completed
+        if not csv_path.exists():
+            return {"status": status, "available": False, "reason": "results.csv 未找到"}
+
+    # 表头映射：CSV 列名 -> 输出键
+    header_map = {
+        "epoch": "epochs",
+        "metrics/mAP50(B)": "mAP50",
+        "metrics/mAP50-95(B)": "mAP50_95",
+        "train/box_loss": "box_loss",
+        "train/cls_loss": "cls_loss",
+        "train/dfl_loss": "dfl_loss",
+        "metrics/precision(B)": "precision",
+        "metrics/recall(B)": "recall",
+    }
+    result: Dict[str, List[float]] = {key: [] for key in header_map.values()}
+    result["available"] = True
+    result["status"] = status
+
+    try:
+        with open(csv_path, "r", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            # 适配 Ultralytics 可能用空格填充表头的情况
+            normalized_fields = {k.strip(): k for k in (reader.fieldnames or [])}
+            for row in reader:
+                for csv_col, out_key in header_map.items():
+                    raw_key = normalized_fields.get(csv_col)
+                    if raw_key is None:
+                        continue
+                    val = row.get(raw_key)
+                    if val is None or val.strip() == "":
+                        continue
+                    try:
+                        result[out_key].append(float(val))
+                    except (ValueError, TypeError):
+                        continue
+    except Exception as e:
+        return {"status": status, "available": False, "reason": f"解析 results.csv 失败: {e}"}
+
+    return result
+
+
+def get_training_artifact_path(db: Session, task_id: str, name: str) -> str:
+    """
+    解析训练产物文件路径（白名单 + 路径穿越防护）。
+    仅允许访问 {output_dir}/exp/ 下的白名单文件。
+    """
+    whitelist = {
+        "results.png", "confusion_matrix.png",
+        "val_batch0_pred.jpg", "val_batch1_pred.jpg", "val_batch2_pred.jpg",
+        "results.csv",
+    }
+    if name not in whitelist:
+        raise HTTPException(status_code=400, detail="不允许访问该文件")
+
+    if not is_valid_uuid(task_id):
+        raise HTTPException(status_code=400, detail="Invalid task ID format. Expected a valid UUID.")
+
+    db_task = training_task.get(db, id=task_id)
+    if not db_task:
+        raise HTTPException(status_code=404, detail="训练任务未找到")
+
+    output_dir = (db_task.parameters or {}).get("output_dir")
+    if not output_dir:
+        raise HTTPException(status_code=404, detail="output_dir 未记录")
+
+    exp_dir = Path(output_dir).resolve() / "exp"
+    resolved = (exp_dir / name).resolve()
+
+    # 路径穿越防护
+    try:
+        common = os.path.commonpath([str(resolved), str(exp_dir)])
+    except ValueError:
+        raise HTTPException(status_code=400, detail="非法路径")
+    if common != str(exp_dir):
+        raise HTTPException(status_code=400, detail="非法路径")
+
+    if not resolved.exists():
+        raise HTTPException(status_code=404, detail=f"文件不存在: {name}")
+
+    return str(resolved)
+
+
+def iterate_training(db: Session, task_id: str, new_params: Dict[str, Any], owner_id: int) -> TrainingTask:
+    """
+    基于已完成的父训练创建迭代子任务并启动训练。
+    - 拒绝非 completed 的父任务（400）
+    - 验证父任务 best.pt 存在（400）
+    - 创建子任务：parent_task_id/iteration/base_weights 设置，参数 = 父参数 + 用户覆盖
+    - 调用 start_training 启动（重训，非 resume）
+    """
+    if not is_valid_uuid(task_id):
+        raise HTTPException(status_code=400, detail="Invalid task ID format. Expected a valid UUID.")
+
+    parent = training_task.get(db, id=task_id)
+    if not parent:
+        raise HTTPException(status_code=404, detail="父训练任务未找到")
+
+    if parent.status != "completed":
+        raise HTTPException(status_code=400, detail="只能基于已完成的训练进行迭代")
+
+    output_dir = (parent.parameters or {}).get("output_dir")
+    if not output_dir:
+        raise HTTPException(status_code=400, detail="父训练未记录 output_dir，无法定位 best.pt")
+
+    best_pt = Path(output_dir) / "exp" / "weights" / "best.pt"
+    if not best_pt.exists():
+        raise HTTPException(status_code=400, detail="父训练的 best.pt 未找到，无法迭代")
+
+    # 合并参数：父参数 + 用户覆盖（仅覆盖非 None 项）
+    parent_params = dict(parent.parameters or {})
+    overrides = {k: v for k, v in (new_params or {}).items() if v is not None}
+    child_params = {**parent_params, **overrides}
+    # 子任务需要自己的 output_dir（由 start_training 生成），清除父的
+    child_params.pop("output_dir", None)
+
+    parent_iter = getattr(parent, "iteration", 1) or 1
+    child_name = f"{parent.name}-迭代{parent_iter + 1}"
+
+    child_in = TrainingTaskCreate(
+        name=child_name,
+        dataset_id=parent.dataset_id,
+        model_id=parent.model_id,
+        parameters=child_params,
+        hardware_config=parent.hardware_config,
+        parent_task_id=task_id,
+        iteration=parent_iter + 1,
+        base_weights=str(best_pt),
+    )
+    child = training_task.create(db, obj_in=child_in)
+
+    # 归属
+    if owner_id and hasattr(child, "owner_id"):
+        child.owner_id = owner_id
+        db.commit()
+        db.refresh(child)
+
+    # 启动训练（重训，加载 best.pt 作为起始权重）
+    start_training(db, str(child.id))
+    return child

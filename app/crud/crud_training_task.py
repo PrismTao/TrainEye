@@ -30,4 +30,30 @@ class CRUDTrainingTask(CRUDBase[TrainingTask, TrainingTaskCreate, TrainingTaskUp
             query = query.filter(TrainingTask.owner_id == user_id)
         return query.first()
 
+    def get_lineage(self, db: Session, task_id: str, max_depth: int = 50) -> dict:
+        """Walk the parent_task_id chain upward. Returns ancestors-first list + truncation flag."""
+        task = self.get(db, id=task_id)
+        if task is None:
+            return {"lineage": [], "lineage_truncated": False}
+        lineage = [task]
+        visited = {task_id}
+        current = task
+        depth = 0
+        lineage_truncated = False
+        while current.parent_task_id is not None and depth < max_depth:
+            if current.parent_task_id in visited:
+                lineage_truncated = True
+                break
+            parent = self.get(db, id=current.parent_task_id)
+            if parent is None:
+                break
+            lineage.append(parent)
+            visited.add(parent.id)
+            current = parent
+            depth += 1
+        if depth >= max_depth and current.parent_task_id is not None:
+            lineage_truncated = True
+        lineage.reverse()
+        return {"lineage": lineage, "lineage_truncated": lineage_truncated}
+
 training_task = CRUDTrainingTask(TrainingTask)

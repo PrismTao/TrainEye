@@ -37,6 +37,30 @@ class TrainingManager {
         }
     }
 
+    // 给 URL 追加 JWT token（用于 <img src> / <a href> 等无法走 fetch 的场景）
+    // auth-utils.js 未被 index.html 加载，main.js 也只提供 authenticatedFetch，无此函数，故在此自备。
+    appendToken(url) {
+        const token = (typeof getAuthToken === 'function') ? getAuthToken() : localStorage.getItem('token');
+        if (!token) return url;
+        const sep = url.indexOf('?') === -1 ? '?' : '&';
+        return `${url}${sep}token=${encodeURIComponent(token)}`;
+    }
+
+    // 按需加载 Chart.js（index.html 已加载 chart.min.js，此函数仅在缺失时兜底）
+    loadChartJs() {
+        return new Promise((resolve) => {
+            if (window.Chart) {
+                resolve(window.Chart);
+                return;
+            }
+            const script = document.createElement('script');
+            script.src = 'static/libs/chart.min.js';
+            script.onload = () => resolve(window.Chart);
+            script.onerror = () => resolve(null);
+            document.head.appendChild(script);
+        });
+    }
+
     // 获取状态徽章样式
     getStatusBadgeClass(status) {
         switch (status) {
@@ -148,6 +172,7 @@ class TrainingManager {
                             <button class="btn btn-sm btn-primary view-details" data-id="${task.id}">训练详情</button>
                             ${task.status === 'running' || task.status === 'training' || task.status === 'downloading_model' || task.status === 'completed' || task.status === 'failed' || task.status === 'cancelled' ? `<button class="btn btn-sm btn-secondary view-logs" data-id="${task.id}">查看日志</button>` : ''}
                             ${task.status === 'completed' ? `<button class="btn btn-sm btn-success export-models" data-id="${task.id}">导出模型</button>` : ''}
+                            ${(task.iteration !== undefined && task.iteration > 1) || task.parent_task_id ? `<button class="btn btn-sm btn-info compare-lineage" data-id="${task.id}">迭代谱系</button>` : ''}
                             ${task.status !== 'running' && task.status !== 'training' && task.status !== 'downloading_model' ? `<button class="btn btn-sm btn-danger delete-training" data-id="${task.id}">删除</button>` : ''}
                         </td>
                     `;
@@ -209,6 +234,14 @@ class TrainingManager {
                             console.error('ExportModelsManager is not available');
                             showAlert('导出模型功能不可用', 'danger');
                         }
+                    });
+                });
+
+                // 绑定迭代谱系对比按钮事件（T12）
+                document.querySelectorAll('.compare-lineage').forEach(button => {
+                    button.addEventListener('click', (e) => {
+                        const taskId = e.target.getAttribute('data-id');
+                        this.showLineageCompare(taskId);
                     });
                 });
 
@@ -1140,7 +1173,7 @@ class TrainingManager {
                 authenticatedFetch(`${API_URL}/training/${taskId}/start`, {
                     method: 'POST'
                 })
-                .then(response => {
+                .then(async (response) => {
                     // 移除加载中提示
                     document.body.removeChild(loadingToast);
 
@@ -1170,7 +1203,15 @@ class TrainingManager {
                         // 打开训练日志页面
                         this.viewTrainingLogs(taskId);
                     } else {
-                        throw new Error('开始训练失败');
+                        // 解析后端错误：并发检查返回 400 + {"detail": "..."}
+                        let errMsg = `开始训练失败 (HTTP ${response.status})`;
+                        try {
+                            const errJson = await response.clone().json();
+                            if (errJson && errJson.detail) {
+                                errMsg = errJson.detail;
+                            }
+                        } catch (_) { }
+                        throw new Error(errMsg);
                     }
                 })
                 .catch(error => {
@@ -1179,7 +1220,7 @@ class TrainingManager {
                         document.body.removeChild(loadingToast);
                     }
                     console.error('Error starting training:', error);
-                    showAlert('开始训练失败', 'danger');
+                    showAlert(error.message || '开始训练失败', 'danger');
                 });
             })
             .catch(error => {
@@ -1564,6 +1605,7 @@ class TrainingManager {
         modalContent.style.width = '80%';
         modalContent.style.maxHeight = '80%';
         modalContent.style.overflow = 'auto';
+        modalContent.style.position = 'relative';
 
         // 添加标题
         const title = document.createElement('h2');
@@ -1574,12 +1616,15 @@ class TrainingManager {
         const closeBtn = document.createElement('span');
         closeBtn.textContent = '\u00D7';
         closeBtn.style.color = '#aaa';
-        closeBtn.style.float = 'right';
+        closeBtn.style.position = 'absolute';
+        closeBtn.style.top = '10px';
+        closeBtn.style.right = '15px';
         closeBtn.style.fontSize = '28px';
         closeBtn.style.fontWeight = 'bold';
         closeBtn.style.cursor = 'pointer';
+        closeBtn.style.lineHeight = '1';
         closeBtn.onclick = function() {
-            document.body.removeChild(modal);
+            cleanupAndClose();
         };
         modalContent.appendChild(closeBtn);
 
@@ -1690,7 +1735,7 @@ class TrainingManager {
         closeButton.textContent = '关闭';
         closeButton.className = 'btn btn-secondary';
         closeButton.onclick = function() {
-            document.body.removeChild(modal);
+            cleanupAndClose();
         };
         rightButtons.appendChild(closeButton);
 
@@ -1802,28 +1847,26 @@ class TrainingManager {
             PollingManager.addPoll(`training_logs_${taskId}`, autoRefresh);
         }
 
-        // 当模态框关闭时清除定时器
-        modal.addEventListener('remove', function() {
+        // 统一的清理并关闭函数：清除定时器 + 从轮询管理器移除 + 移除 DOM
+        const cleanupAndClose = () => {
             window.memoryManager.clearInterval(autoRefresh);
-
-            // 从轮询管理器中移除
             if (typeof PollingManager !== 'undefined') {
                 PollingManager.removePoll(`training_logs_${taskId}`);
             }
-        });
-
-        // 点击模态框外部关闭
-        window.onclick = (event) => {
-            if (event.target === modal) {
+            // 移除 modal 级点击监听，避免内存泄漏
+            modal.removeEventListener('click', onModalClick);
+            if (document.body.contains(modal)) {
                 document.body.removeChild(modal);
-                window.memoryManager.clearInterval(autoRefresh);
-
-                // 从轮询管理器中移除
-                if (typeof PollingManager !== 'undefined') {
-                    PollingManager.removePoll(`training_logs_${taskId}`);
-                }
             }
         };
+
+        // 点击模态框外部关闭（用 modal 级监听，不再覆盖 window.onclick）
+        const onModalClick = (event) => {
+            if (event.target === modal) {
+                cleanupAndClose();
+            }
+        };
+        modal.addEventListener('click', onModalClick);
     }
 
     // 查看训练详情
@@ -1842,6 +1885,7 @@ class TrainingManager {
         modalContent.style.width = '80%';
         modalContent.style.maxHeight = '80%';
         modalContent.style.overflow = 'auto';
+        modalContent.style.position = 'relative';
 
         // 添加标题
         const title = document.createElement('h2');
@@ -1852,27 +1896,106 @@ class TrainingManager {
         const closeBtn = document.createElement('span');
         closeBtn.textContent = '\u00D7';
         closeBtn.style.color = '#aaa';
-        closeBtn.style.float = 'right';
+        closeBtn.style.position = 'absolute';
+        closeBtn.style.top = '10px';
+        closeBtn.style.right = '15px';
         closeBtn.style.fontSize = '28px';
         closeBtn.style.fontWeight = 'bold';
         closeBtn.style.cursor = 'pointer';
+        closeBtn.style.lineHeight = '1';
         closeBtn.onclick = function() {
             document.body.removeChild(modal);
         };
         modalContent.appendChild(closeBtn);
+
+        // ===== 3-Tab 结构 =====
+        // Tab 导航
+        const tabNav = document.createElement('ul');
+        tabNav.className = 'nav nav-tabs';
+        tabNav.style.marginTop = '15px';
+        tabNav.style.borderBottom = '1px solid #dee2e6';
+        const tabDefs = [
+            { id: 'details', label: '训练详情' },
+            { id: 'metrics', label: '训练指标曲线' },
+            { id: 'iterate', label: '迭代训练' }
+        ];
+        tabDefs.forEach((t, i) => {
+            const li = document.createElement('li');
+            li.className = 'nav-item';
+            const a = document.createElement('a');
+            a.className = 'nav-link' + (i === 0 ? ' active' : '');
+            a.href = '#';
+            a.textContent = t.label;
+            a.dataset.tab = t.id;
+            a.style.cursor = 'pointer';
+            li.appendChild(a);
+            tabNav.appendChild(li);
+        });
+        modalContent.appendChild(tabNav);
+
+        // Tab 面板容器
+        const tabContent = document.createElement('div');
+        tabContent.className = 'tab-content';
+        tabContent.style.marginTop = '15px';
+        modalContent.appendChild(tabContent);
+
+        // Tab 1: 训练详情（原详情 + 进度监控）
+        const tabDetails = document.createElement('div');
+        tabDetails.className = 'tab-pane active';
+        tabDetails.dataset.tabPane = 'details';
+        tabContent.appendChild(tabDetails);
 
         // 添加详情内容区域
         const detailsContainer = document.createElement('div');
         detailsContainer.className = 'details-container';
         detailsContainer.style.marginBottom = '20px';
         detailsContainer.innerHTML = '<p>正在加载训练详情...</p>';
-        modalContent.appendChild(detailsContainer);
+        tabDetails.appendChild(detailsContainer);
 
         // 添加进度监控区域
         const progressContainer = document.createElement('div');
         progressContainer.className = 'progress-container';
         progressContainer.style.marginBottom = '20px';
-        modalContent.appendChild(progressContainer);
+        tabDetails.appendChild(progressContainer);
+
+        // Tab 2: 训练指标曲线
+        const tabMetrics = document.createElement('div');
+        tabMetrics.className = 'tab-pane';
+        tabMetrics.dataset.tabPane = 'metrics';
+        tabMetrics.innerHTML = '<p style="color:#6b7280;">切换到此标签页将加载训练指标...</p>';
+        tabContent.appendChild(tabMetrics);
+
+        // Tab 3: 迭代训练
+        const tabIterate = document.createElement('div');
+        tabIterate.className = 'tab-pane';
+        tabIterate.dataset.tabPane = 'iterate';
+        tabIterate.innerHTML = '<p style="color:#6b7280;">切换到此标签页将加载迭代训练表单...</p>';
+        tabContent.appendChild(tabIterate);
+
+        // Tab 切换逻辑（懒加载：首次切换到 metrics/iterate 时才渲染）
+        let metricsLoaded = false;
+        let iterateLoaded = false;
+        tabNav.querySelectorAll('.nav-link').forEach(link => {
+            link.onclick = (e) => {
+                e.preventDefault();
+                // 切换 active
+                tabNav.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+                link.classList.add('active');
+                const target = link.dataset.tab;
+                tabContent.querySelectorAll('.tab-pane').forEach(p => {
+                    p.classList.toggle('active', p.dataset.tabPane === target);
+                });
+                // 懒加载
+                if (target === 'metrics' && !metricsLoaded) {
+                    metricsLoaded = true;
+                    this._renderMetricsTab(tabMetrics, taskId);
+                }
+                if (target === 'iterate' && !iterateLoaded) {
+                    iterateLoaded = true;
+                    this._renderIterateTab(tabIterate, taskId, modal);
+                }
+            };
+        });
 
         // 添加按钮容器
         const buttonContainer = document.createElement('div');
@@ -1894,6 +2017,29 @@ class TrainingManager {
             this.viewTrainingLogs(taskId);
         };
         leftButtons.appendChild(logsBtn);
+
+        //<button class="btn btn-success" id="iterate-submit-btn">创建并启动迭代训练</button>
+
+        // 添加"迭代训练"快捷按钮：切换到第三个 tab（不在此处提交，提交按钮在 Tab3 表单内）
+        const trainBtn = document.createElement('button');
+        trainBtn.textContent = '迭代训练';
+        trainBtn.className = 'btn btn-success';
+        trainBtn.style.marginRight = '10px';
+        trainBtn.onclick = () => {
+            // 激活第三个 tab
+            tabNav.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
+            const iterateLink = tabNav.querySelector('.nav-link[data-tab="iterate"]');
+            if (iterateLink) iterateLink.classList.add('active');
+            tabContent.querySelectorAll('.tab-pane').forEach(p => {
+                p.classList.toggle('active', p.dataset.tabPane === 'iterate');
+            });
+            // 懒加载
+            if (!iterateLoaded) {
+                iterateLoaded = true;
+                this._renderIterateTab(tabIterate, taskId, modal);
+            }
+        };
+        leftButtons.appendChild(trainBtn);
 
         // 添加TensorBoard按钮
         const tensorboardBtn = document.createElement('button');
@@ -2063,6 +2209,474 @@ class TrainingManager {
                 console.error('Error fetching training details:', error);
                 detailsContainer.innerHTML = `<div class="alert alert-danger">获取训练详情失败: ${error.message}</div>`;
             });
+    }
+
+    // ===== Tab 2: 训练指标曲线渲染 =====
+    // 在传入的容器中渲染 results.csv 指标曲线 + results.png / confusion_matrix.png / val_batch 预测图。
+    // 状态无关：completed 全量解析；training/running 尽力解析；其它状态显示不可用提示（由后端 /metrics 返回 available 字段）。
+    async _renderMetricsTab(container, taskId) {
+        try {
+            const resp = await authenticatedFetch(`${API_URL}/training/${taskId}/metrics`);
+            if (!resp.ok) {
+                const errText = await resp.text();
+                container.innerHTML = `<div class="alert alert-warning">指标加载失败 (${resp.status}): ${errText}</div>`;
+                return;
+            }
+            const data = await resp.json();
+
+            // 不可用状态：仅显示原因
+            if (!data.available) {
+                const reason = data.reason || '当前状态暂无指标数据';
+                container.innerHTML = `
+                    <div class="card mb-4">
+                        <div class="card-header">训练指标</div>
+                        <div class="card-body text-muted">${reason}</div>
+                    </div>`;
+                return;
+            }
+
+            // 确保 Chart.js 可用
+            const ChartLib = await this.loadChartJs();
+
+            // 构建指标卡片
+            let html = `
+                <div class="card mb-4">
+                    <div class="card-header">训练指标曲线（来自 results.csv）</div>
+                    <div class="card-body">
+                        <p class="text-muted small">共 ${data.epochs.length} 个 epoch</p>
+                        <div style="display:flex;flex-wrap:wrap;gap:20px;">
+                            <div style="flex:1;min-width:320px;">
+                                <h6 class="text-center">Loss</h6>
+                                <canvas id="metrics-loss-chart-${taskId}" height="200"></canvas>
+                            </div>
+                            <div style="flex:1;min-width:320px;">
+                                <h6 class="text-center">mAP</h6>
+                                <canvas id="metrics-map-chart-${taskId}" height="200"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="card mb-4">
+                    <div class="card-header">训练产物图</div>
+                    <div class="card-body" id="metrics-artifacts-${taskId}"></div>
+                </div>`;
+            container.innerHTML = html;
+
+            // 绘制 Loss 曲线（box/cls/dfl）
+            if (ChartLib) {
+                const lossCanvas = document.getElementById(`metrics-loss-chart-${taskId}`);
+                if (lossCanvas) {
+                    new ChartLib(lossCanvas.getContext('2d'), {
+                        type: 'line',
+                        data: {
+                            labels: data.epochs,
+                            datasets: [
+                                { label: 'box_loss', data: data.box_loss, borderColor: '#dc3545', fill: false, tension: 0.1 },
+                                { label: 'cls_loss', data: data.cls_loss, borderColor: '#ffc107', fill: false, tension: 0.1 },
+                                { label: 'dfl_loss', data: data.dfl_loss, borderColor: '#17a2b8', fill: false, tension: 0.1 }
+                            ]
+                        },
+                        options: { responsive: true, scales: { x: { title: { display: true, text: 'epoch' } } } }
+                    });
+                }
+                // 绘制 mAP 曲线（mAP50 / mAP50-95 / precision / recall）
+                const mapCanvas = document.getElementById(`metrics-map-chart-${taskId}`);
+                if (mapCanvas) {
+                    new ChartLib(mapCanvas.getContext('2d'), {
+                        type: 'line',
+                        data: {
+                            labels: data.epochs,
+                            datasets: [
+                                { label: 'mAP50', data: data.mAP50, borderColor: '#28a745', fill: false, tension: 0.1 },
+                                { label: 'mAP50-95', data: data.mAP50_95, borderColor: '#007bff', fill: false, tension: 0.1 },
+                                { label: 'precision', data: data.precision, borderColor: '#6610f2', fill: false, tension: 0.1 },
+                                { label: 'recall', data: data.recall, borderColor: '#fd7e14', fill: false, tension: 0.1 }
+                            ]
+                        },
+                        options: { responsive: true, scales: { x: { title: { display: true, text: 'epoch' } } } }
+                    });
+                }
+            }
+
+            // 加载产物图（results.png / confusion_matrix.png / val_batch 预测图）
+            const artifactsBox = document.getElementById(`metrics-artifacts-${taskId}`);
+            const artifactNames = ['results.png', 'confusion_matrix.png', 'val_batch0_pred.jpg', 'val_batch1_pred.jpg', 'val_batch2_pred.jpg'];
+            if (artifactsBox) {
+                // 逐个尝试加载，缺失的 404 静默跳过
+                artifactsBox.innerHTML = '<p class="text-muted small">正在加载产物图...</p>';
+                const loaded = [];
+                for (const name of artifactNames) {
+                    try {
+                        const checkResp = await authenticatedFetch(`${API_URL}/training/${taskId}/artifact/${name}`, { method: 'HEAD' });
+                        if (checkResp.ok) {
+                            const img = document.createElement('img');
+                            img.src = this.appendToken(`${API_URL}/training/${taskId}/artifact/${name}`);
+                            img.alt = name;
+                            img.style.maxWidth = '100%';
+                            img.style.marginTop = '10px';
+                            img.style.border = '1px solid #dee2e6';
+                            img.style.borderRadius = '4px';
+                            loaded.push(img);
+                        }
+                    } catch (e) {
+                        // 静默跳过缺失的产物
+                    }
+                }
+                if (loaded.length === 0) {
+                    artifactsBox.innerHTML = '<p class="text-muted">暂无训练产物图</p>';
+                } else {
+                    artifactsBox.innerHTML = '';
+                    loaded.forEach(img => artifactsBox.appendChild(img));
+                }
+            }
+
+            // ===== 训练解读卡片 =====
+            // 纯前端逻辑：用已解析的 data 计算进度/Loss 下降/mAP 提升/一句话建议
+            this._renderInterpretationCard(container, data);
+        } catch (error) {
+            container.innerHTML = `<div class="alert alert-warning">指标加载异常: ${error.message}</div>`;
+        }
+    }
+
+    // 训练解读卡片：根据 metrics 数据计算并渲染解读文本
+    _renderInterpretationCard(container, data) {
+        const epochs = data.epochs || [];
+        const total = epochs.length;
+
+        // 移除已有解读卡片（避免重复）
+        const existing = container.querySelector('.interpretation-card');
+        if (existing) existing.remove();
+
+        const card = document.createElement('div');
+        card.className = 'card mb-4 interpretation-card';
+        card.style.marginTop = '20px';
+
+        let html = '<div class="card-header">训练解读</div><div class="card-body">';
+
+        if (!data.available || total === 0) {
+            html += '<p class="text-muted">暂无足够数据用于解读</p>';
+            card.innerHTML = html;
+            container.appendChild(card);
+            return;
+        }
+
+        const last = total - 1;
+
+        // 1. 已训练轮次
+        html += `<p><strong>已训练轮次：</strong>${total} 轮</p>`;
+
+        // 2. Loss 下降幅度（以 box_loss 为代表）
+        const boxLoss = data.box_loss || [];
+        if (boxLoss.length >= 2) {
+            const firstLoss = boxLoss[0];
+            const lastLoss = boxLoss[last];
+            const dropPct = ((firstLoss - lastLoss) / firstLoss * 100).toFixed(1);
+            // 近 10 轮下降趋势
+            const recentStart = Math.max(0, total - 10);
+            const recentLoss = boxLoss.slice(recentStart);
+            let recentDropPct = '0.0';
+            if (recentLoss.length >= 2 && recentLoss[0] !== 0) {
+                recentDropPct = ((recentLoss[0] - recentLoss[recentLoss.length - 1]) / Math.abs(recentLoss[0]) * 100).toFixed(1);
+            }
+            html += `<p><strong>box_loss：</strong>从 ${firstLoss.toFixed(4)} 降至 ${lastLoss.toFixed(4)}（下降 ${dropPct}%），近 10 轮下降 ${recentDropPct}%</p>`;
+        }
+
+        // 3. mAP 提升（mAP50）
+        const map50 = data.mAP50 || [];
+        if (map50.length >= 2) {
+            const validMap = map50.filter(v => v !== null && v !== undefined);
+            const firstMap = map50[0];
+            const lastMap = map50[last];
+            if (validMap.length > 0) {
+                const bestMap = Math.max(...validMap);
+                const bestEpoch = map50.indexOf(bestMap) + 1;
+                html += `<p><strong>mAP50：</strong>从 ${firstMap.toFixed(4)} 升至 ${lastMap.toFixed(4)}`;
+                if (lastMap !== bestMap) {
+                    html += `（最优 ${bestMap.toFixed(4)}，出现在第 ${bestEpoch} 轮）`;
+                }
+                html += '</p>';
+            }
+        }
+
+        // 4. mAP50-95（补充信息）
+        const map5095 = data.mAP50_95 || [];
+        if (map5095.length >= 2) {
+            const validMap95 = map5095.filter(v => v !== null && v !== undefined);
+            if (validMap95.length > 0) {
+                const lastMap95 = map5095[last];
+                const bestMap95 = Math.max(...validMap95);
+                html += `<p><strong>mAP50-95：</strong>当前 ${lastMap95.toFixed(4)}，最优 ${bestMap95.toFixed(4)}</p>`;
+            }
+        }
+
+        // 5. 一句话建议（规则匹配）
+        let advice = '';
+        const recentMap = (map50 || []).slice(Math.max(0, total - 10)).filter(v => v !== null && v !== undefined);
+        const lastBoxLoss = boxLoss.length >= 1 ? boxLoss[last] : null;
+        const firstBoxLoss = boxLoss.length >= 1 ? boxLoss[0] : null;
+        const lastMapVal = map50.length >= 1 ? map50[last] : null;
+
+        if (firstBoxLoss !== null && lastBoxLoss !== null && lastBoxLoss > firstBoxLoss) {
+            advice = '⚠️ 训练损失不降反升，可能学习率过大导致发散，建议降低 lr0（如 0.001）后重新训练';
+        } else if (total < 10) {
+            advice = '⏳ 训练刚开始，数据不足以下结论，请等待至少 10 轮后再看解读';
+        } else if (recentMap.length >= 5) {
+            const recentMax = Math.max(...recentMap);
+            const recentMin = Math.min(...recentMap);
+            const recentFluctuation = recentMax - recentMin;
+            if (recentFluctuation < 0.01 && total > 20) {
+                advice = '✅ mAP 已趋于平稳，模型接近收敛，可停止训练或进行迭代训练精调';
+            } else if (lastMapVal !== null && lastMapVal < 0.5) {
+                advice = '📉 mAP 偏低，可能欠拟合或数据/标注质量问题，建议增加 epochs 或检查数据集';
+            } else {
+                advice = '📈 训练正常进行中，mAP 仍在提升，建议继续训练直到曲线平稳';
+            }
+        } else {
+            advice = '📈 训练进行中，请继续观察曲线变化';
+        }
+        html += `<p><strong>优化建议：</strong>${advice}</p>`;
+
+        html += '</div>';
+        card.innerHTML = html;
+        container.appendChild(card);
+    }
+
+    // ===== Tab 3: 迭代训练表单 =====
+    // 渲染迭代训练表单到传入容器（详情弹窗的第三个 tab），预填父任务参数，POST /iterate 创建并启动子任务。
+    // parentModal 用于提交成功后关闭整个详情弹窗。
+    _renderIterateTab(container, taskId, parentModal) {
+        container.innerHTML = '<p class="text-muted">正在加载父任务参数...</p>';
+
+        // 拉取父任务详情以预填参数
+        authenticatedFetch(`${API_URL}/training/${taskId}`)
+            .then(r => {
+                if (!r.ok) throw new Error('获取父任务详情失败');
+                return r.json();
+            })
+            .then(task => {
+                // 非已完成任务：显示提示，禁用迭代
+                if (task.status !== 'completed') {
+                    container.innerHTML = `
+                        <div class="alert alert-warning">
+                            仅已完成的训练任务可进行迭代训练。当前任务状态：<strong>${this.getStatusText(task.status)}</strong>
+                        </div>`;
+                    return;
+                }
+                const params = task.parameters || {};
+                const p = (k, d) => (params[k] !== undefined && params[k] !== null) ? params[k] : d;
+                container.innerHTML = `
+                    <div class="alert alert-info">
+                        基于任务 <strong>${task.name}</strong> 的权重 <code>${task.base_weights || '(父任务 best.pt)'}</code> 进行迭代训练。
+                        子任务将继承父任务参数，下方可覆盖。
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">epochs（训练轮数）</label>
+                        <input type="number" class="form-control" id="iterate-epochs" value="${p('epochs', 100)}" min="1">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">batch_size（批大小）</label>
+                        <input type="number" class="form-control" id="iterate-batch" value="${p('batch_size', 16)}" min="1">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">img_size（图像尺寸）</label>
+                        <input type="number" class="form-control" id="iterate-imgsz" value="${p('img_size', 640)}" min="32">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">lr0（初始学习率）</label>
+                        <input type="number" step="0.0001" class="form-control" id="iterate-lr0" value="${p('lr0', 0.01)}">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">rect（矩形训练 0/1）</label>
+                        <input type="number" class="form-control" id="iterate-rect" value="${p('rect', 0)}" min="0" max="1">
+                    </div>
+                    <button class="btn btn-success" id="iterate-submit-btn">创建并启动迭代训练</button>
+                `;
+
+                document.getElementById('iterate-submit-btn').onclick = async () => {
+                    const body = {
+                        epochs: parseInt(document.getElementById('iterate-epochs').value, 10),
+                        batch_size: parseInt(document.getElementById('iterate-batch').value, 10),
+                        img_size: parseInt(document.getElementById('iterate-imgsz').value, 10),
+                        lr0: parseFloat(document.getElementById('iterate-lr0').value),
+                        rect: parseInt(document.getElementById('iterate-rect').value, 10)
+                    };
+                    // 过滤 NaN
+                    Object.keys(body).forEach(k => { if (isNaN(body[k])) delete body[k]; });
+                    try {
+                        const resp = await authenticatedFetch(`${API_URL}/training/${taskId}/iterate`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(body)
+                        });
+                        if (!resp.ok) {
+                            // 解析后端错误：FastAPI HTTPException 返回 {"detail": "..."}
+                            let errMsg = `迭代训练创建失败 (HTTP ${resp.status})`;
+                            try {
+                                const errJson = JSON.parse(await resp.text());
+                                if (errJson && errJson.detail) {
+                                    errMsg = errJson.detail;
+                                }
+                            } catch (_) {
+                                // 非 JSON 响应，保留默认消息
+                            }
+                            showAlert(errMsg, 'danger');
+                            return;
+                        }
+                        const childTask = await resp.json();
+                        showAlert(`迭代训练已创建并启动：${childTask.name}`, 'success');
+                        // 关闭详情弹窗并刷新列表
+                        if (parentModal && document.body.contains(parentModal)) {
+                            document.body.removeChild(parentModal);
+                        }
+                        this.loadTrainingTasks();
+                    } catch (e) {
+                        showAlert(`迭代训练请求异常: ${e.message}`, 'danger');
+                    }
+                };
+            })
+            .catch(error => {
+                container.innerHTML = `<div class="alert alert-danger">加载父任务参数失败: ${error.message}</div>`;
+            });
+    }
+
+    // ===== T12: 迭代谱系对比 =====
+    // 拉取 /training/{taskId}/lineage，绘制各代 mAP50/mAP50-95 折线 + 参数差异表，最优轮次高亮绿色。
+    async showLineageCompare(taskId) {
+        const modal = this.createModal();
+        const modalContent = document.createElement('div');
+        modalContent.className = 'modal-content';
+        modalContent.style.backgroundColor = '#fefefe';
+        modalContent.style.color = '#1f2937';
+        modalContent.style.margin = '5% auto';
+        modalContent.style.padding = '20px';
+        modalContent.style.border = '1px solid #888';
+        modalContent.style.width = '80%';
+        modalContent.style.maxHeight = '85%';
+        modalContent.style.overflow = 'auto';
+        modalContent.style.position = 'relative';
+
+        const title = document.createElement('h2');
+        title.textContent = '迭代谱系对比';
+        modalContent.appendChild(title);
+
+        const closeBtn = document.createElement('span');
+        closeBtn.textContent = '\u00D7';
+        closeBtn.style.color = '#aaa';
+        closeBtn.style.position = 'absolute';
+        closeBtn.style.top = '10px';
+        closeBtn.style.right = '15px';
+        closeBtn.style.fontSize = '28px';
+        closeBtn.style.fontWeight = 'bold';
+        closeBtn.style.cursor = 'pointer';
+        closeBtn.style.lineHeight = '1';
+        closeBtn.onclick = () => document.body.removeChild(modal);
+        modalContent.appendChild(closeBtn);
+
+        const content = document.createElement('div');
+        content.style.marginTop = '15px';
+        content.innerHTML = '<p class="text-muted">正在加载迭代谱系...</p>';
+        modalContent.appendChild(content);
+
+        modal.appendChild(modalContent);
+        document.body.appendChild(modal);
+        window.onclick = (event) => { if (event.target === modal) document.body.removeChild(modal); };
+
+        try {
+            const resp = await authenticatedFetch(`${API_URL}/training/${taskId}/lineage`);
+            if (!resp.ok) {
+                const errText = await resp.text();
+                content.innerHTML = `<div class="alert alert-danger">加载谱系失败 (${resp.status}): ${errText}</div>`;
+                return;
+            }
+            const data = await resp.json();
+            const lineage = data.lineage || [];
+
+            if (lineage.length === 0) {
+                content.innerHTML = '<div class="alert alert-warning">未找到迭代谱系数据</div>';
+                return;
+            }
+
+            // 找出 mAP50-95 最优轮次
+            let bestIdx = -1;
+            let bestMap = -1;
+            lineage.forEach((node, i) => {
+                const v = node.mAP50_95;
+                if (typeof v === 'number' && v > bestMap) {
+                    bestMap = v;
+                    bestIdx = i;
+                }
+            });
+
+            const ChartLib = await this.loadChartJs();
+
+            // 参数差异表：收集所有节点的参数键，逐列对比
+            const allKeys = new Set();
+            lineage.forEach(n => { if (n.params) Object.keys(n.params).forEach(k => allKeys.add(k)); });
+            const keys = Array.from(allKeys).sort();
+
+            let html = `
+                <div class="card mb-4">
+                    <div class="card-header">迭代谱系（共 ${lineage.length} 代${data.lineage_truncated ? '，已截断' : ''}）</div>
+                    <div class="card-body">
+                        <div style="display:flex;flex-wrap:wrap;gap:20px;">
+                            <div style="flex:1;min-width:400px;">
+                                <h6 class="text-center">mAP50 / mAP50-95 各代对比</h6>
+                                <canvas id="lineage-chart-${taskId}" height="220"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="card mb-4">
+                    <div class="card-header">参数差异对比</div>
+                    <div class="card-body" style="overflow-x:auto;">
+                        <table class="table table-striped table-hover table-sm">
+                            <thead>
+                                <tr>
+                                    <th>参数</th>
+                                    ${lineage.map(n => `<th>迭代${n.iteration}${bestIdx === lineage.indexOf(n) ? ' <span class="badge bg-success">最优</span>' : ''}</th>`).join('')}
+                                </tr>
+                            </thead>
+                            <tbody>`;
+            // 第一行：任务名 + 状态
+            html += `<tr><th>任务名</th>${lineage.map(n => `<td>${n.name}</td>`).join('')}</tr>`;
+            html += `<tr><th>状态</th>${lineage.map(n => `<td><span class="badge ${this.getStatusBadgeClass(n.status)}">${this.getStatusText(n.status)}</span></td>`).join('')}</tr>`;
+            html += `<tr><th>mAP50</th>${lineage.map(n => `<td>${n.mAP50 !== null && n.mAP50 !== undefined ? n.mAP50.toFixed(4) : '-'}</td>`).join('')}</tr>`;
+            html += `<tr><th>mAP50-95</th>${lineage.map(n => `<td>${n.mAP50_95 !== null && n.mAP50_95 !== undefined ? n.mAP50_95.toFixed(4) : '-'}</td>`).join('')}</tr>`;
+            keys.forEach(k => {
+                html += `<tr><th>${k}</th>${lineage.map(n => {
+                    const v = n.params ? n.params[k] : undefined;
+                    return `<td>${v !== undefined ? JSON.stringify(v) : '-'}</td>`;
+                }).join('')}</tr>`;
+            });
+            html += `</tbody></table></div></div>`;
+            content.innerHTML = html;
+
+            // 绘制各代 mAP 对比柱状图
+            if (ChartLib) {
+                const canvas = document.getElementById(`lineage-chart-${taskId}`);
+                if (canvas) {
+                    const labels = lineage.map(n => `迭代${n.iteration}`);
+                    const map50 = lineage.map(n => n.mAP50 ?? null);
+                    const map5095 = lineage.map(n => n.mAP50_95 ?? null);
+                    // 最优轮次背景色高亮
+                    const bgColors = lineage.map((_, i) => i === bestIdx ? 'rgba(40,167,69,0.5)' : 'rgba(0,123,255,0.3)');
+                    const bgColors95 = lineage.map((_, i) => i === bestIdx ? 'rgba(40,167,69,0.7)' : 'rgba(102,16,242,0.3)');
+                    new ChartLib(canvas.getContext('2d'), {
+                        type: 'bar',
+                        data: {
+                            labels: labels,
+                            datasets: [
+                                { label: 'mAP50', data: map50, backgroundColor: bgColors, borderColor: '#28a745', borderWidth: 1 },
+                                { label: 'mAP50-95', data: map5095, backgroundColor: bgColors95, borderColor: '#007bff', borderWidth: 1 }
+                            ]
+                        },
+                        options: { responsive: true, scales: { y: { beginAtZero: true, title: { display: true, text: 'mAP' } } } }
+                    });
+                }
+            }
+        } catch (error) {
+            content.innerHTML = `<div class="alert alert-danger">加载谱系异常: ${error.message}</div>`;
+        }
     }
 
     // 创建模态框函数

@@ -23,6 +23,9 @@ class TrainingTask(Base):
     tensorboard_path = Column(String, nullable=True)
     process_id = Column(String, nullable=True)  # 训练进程的PID
     last_checkpoint = Column(String, nullable=True)  # 最后一次检查点的路径，用于继续训练
+    parent_task_id = Column(UUID, nullable=True)  # 父任务的ID，用于迭代训练
+    iteration = Column(Integer, default=1)  # 迭代次数
+    base_weights = Column(String(255), nullable=True)  # 基础权重路径
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=True)
 
     # Relationships

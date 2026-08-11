@@ -13,6 +13,9 @@ from app.services import training_service
 from app.services.training_service import DeviceManager, is_valid_uuid
 from app.services.ascend_service import AscendDeviceManager
 from app.services import model_service
+from app.api.deps import get_current_active_user
+from app.models.user import User
+from app.crud import training_task as training_task_crud
 
 router = APIRouter()
 
@@ -481,6 +484,114 @@ def get_training_results(
         )
     
     return training_service.get_training_results(db, task_id=task_id)
+
+
+class IterateRequest(BaseModel):
+    """迭代训练请求体：所有字段可选，仅覆盖提交的字段，其余沿用父任务参数"""
+    epochs: Optional[int] = None
+    batch_size: Optional[int] = None
+    img_size: Optional[int] = None
+    lr0: Optional[float] = None
+    rect: Optional[bool] = None
+
+
+@router.get("/{task_id}/metrics")
+def get_training_metrics(
+    task_id: str,
+    db: Session = Depends(get_db)
+):
+    """
+    获取训练指标（mAP/loss/precision/recall 时间序列），header-driven CSV 解析。
+    只读端点，路由级鉴权（无 current_user 注入）。
+    """
+    if not is_valid_uuid(task_id):
+        raise HTTPException(status_code=400, detail="Invalid task ID format. Expected a valid UUID.")
+    return training_service.get_training_metrics(db, task_id=task_id)
+
+
+@router.get("/{task_id}/artifact/{name}")
+def get_training_artifact(
+    task_id: str,
+    name: str,
+    db: Session = Depends(get_db)
+):
+    """
+    获取训练产物文件（results.png / confusion_matrix.png / val_batch*_pred.jpg / results.csv）。
+    白名单 + 路径穿越防护。浏览器原生可访问（<img src> 配合 ?token= 查询参数）。
+    """
+    if not is_valid_uuid(task_id):
+        raise HTTPException(status_code=400, detail="Invalid task ID format. Expected a valid UUID.")
+    path = training_service.get_training_artifact_path(db, task_id=task_id, name=name)
+    if name.endswith(".csv"):
+        media_type = "text/csv"
+    elif name.endswith(".png"):
+        media_type = "image/png"
+    elif name.endswith(".jpg") or name.endswith(".jpeg"):
+        media_type = "image/jpeg"
+    else:
+        media_type = "application/octet-stream"
+    return FileResponse(path=path, media_type=media_type)
+
+
+@router.post("/{task_id}/iterate", response_model=TrainingTask)
+def iterate_training(
+    task_id: str,
+    body: IterateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user)
+):
+    """
+    基于已完成的父训练创建迭代子任务并启动训练（重训，非 resume）。
+    需要 current_user 以获取 owner_id（路由级鉴权不注入 current_user，故显式声明依赖）。
+    """
+    if not is_valid_uuid(task_id):
+        raise HTTPException(status_code=400, detail="Invalid task ID format. Expected a valid UUID.")
+    child = training_service.iterate_training(
+        db=db,
+        task_id=task_id,
+        new_params=body.model_dump(exclude_none=True),
+        owner_id=current_user.id
+    )
+    return child
+
+
+@router.get("/{task_id}/lineage")
+def get_training_lineage(
+    task_id: str,
+    db: Session = Depends(get_db)
+):
+    """
+    获取迭代谱系（线性链，祖先在前）。每节点附 mAP50/mAP50_95 末值与参数（过滤 output_dir）。
+    只读端点。某节点指标不可用时显示 N/A，不影响整条谱系。
+    """
+    if not is_valid_uuid(task_id):
+        raise HTTPException(status_code=400, detail="Invalid task ID format. Expected a valid UUID.")
+    lin = training_task_crud.training_task.get_lineage(db, task_id=task_id)
+    nodes = []
+    for t in lin["lineage"]:
+        mAP50 = None
+        mAP50_95 = None
+        try:
+            metrics = training_service.get_training_metrics(db, str(t.id))
+            if metrics.get("available"):
+                mAP50 = metrics["mAP50"][-1] if metrics.get("mAP50") else None
+                mAP50_95 = metrics["mAP50_95"][-1] if metrics.get("mAP50_95") else None
+        except Exception:
+            pass
+        params_filtered = {k: v for k, v in (t.parameters or {}).items() if k != "output_dir"}
+        nodes.append({
+            "iteration": getattr(t, "iteration", 1) or 1,
+            "task_id": str(t.id),
+            "name": t.name,
+            "status": t.status,
+            "mAP50": mAP50,
+            "mAP50_95": mAP50_95,
+            "params": params_filtered,
+            "start_time": t.start_time.isoformat() if t.start_time else None,
+            "end_time": t.end_time.isoformat() if t.end_time else None,
+        })
+    return {"lineage": nodes, "lineage_truncated": lin["lineage_truncated"]}
+
 
 @router.get("/{task_id}/tensorboard")
 def get_tensorboard_url(

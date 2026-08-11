@@ -75,6 +75,37 @@ def init_db():
                     conn.commit()
                 logger.info("Added process_id column to training_tasks table")
 
+            # 迭代训练相关列
+            if 'parent_task_id' not in columns:
+                logger.info("Adding parent_task_id column to training_tasks table")
+                with engine.connect() as conn:
+                    conn.execute(text("""
+                        ALTER TABLE training_tasks
+                        ADD COLUMN parent_task_id UUID
+                    """))
+                    conn.commit()
+                logger.info("Added parent_task_id column to training_tasks table")
+
+            if 'iteration' not in columns:
+                logger.info("Adding iteration column to training_tasks table")
+                with engine.connect() as conn:
+                    conn.execute(text("""
+                        ALTER TABLE training_tasks
+                        ADD COLUMN iteration INTEGER DEFAULT 1
+                    """))
+                    conn.commit()
+                logger.info("Added iteration column to training_tasks table")
+
+            if 'base_weights' not in columns:
+                logger.info("Adding base_weights column to training_tasks table")
+                with engine.connect() as conn:
+                    conn.execute(text("""
+                        ALTER TABLE training_tasks
+                        ADD COLUMN base_weights VARCHAR(255)
+                    """))
+                    conn.commit()
+                logger.info("Added base_weights column to training_tasks table")
+
         # 检查并修改 detection_tasks 表的 input_path 列
         if 'detection_tasks' in tables:
             # 检查 input_path 列是否为非空

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Dict, Optional, Any, List
+from typing import Dict, Optional, Any, List, Union
 from uuid import UUID
 from pydantic import BaseModel
 
@@ -28,6 +28,10 @@ class TrainingTaskBase(BaseModel):
     model_id: Optional[UUID] = None
     parameters: Dict[str, Any]
     hardware_config: Optional[HardwareConfig] = None
+    # 迭代训练相关字段
+    parent_task_id: Optional[Union[str, UUID]] = None  # 父任务ID，用于迭代训练
+    iteration: Optional[int] = 1  # 迭代次数，默认为1（首轮）
+    base_weights: Optional[str] = None  # 基础权重路径（迭代训练时为父任务best.pt路径）
 
     model_config = {
         'protected_namespaces': ()
@@ -43,6 +47,10 @@ class TrainingTaskUpdate(BaseModel):
     output_model_id: Optional[UUID] = None
     hardware_config: Optional[HardwareConfig] = None
     last_checkpoint: Optional[str] = None
+    # 迭代训练相关字段
+    parent_task_id: Optional[Union[str, UUID]] = None
+    iteration: Optional[int] = None
+    base_weights: Optional[str] = None
 
 class TrainingTaskInDBBase(TrainingTaskBase):
     id: UUID
