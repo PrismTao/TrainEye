@@ -39,9 +39,14 @@ class TrainingManager {
 
     // 给 URL 追加 JWT token（用于 <img src> / <a href> 等无法走 fetch 的场景）
     // auth-utils.js 未被 index.html 加载，main.js 也只提供 authenticatedFetch，无此函数，故在此自备。
+    // 注意：getAuthToken() 返回 "bearer <jwt>"（带前缀），但后端 Query(alias="token") 期望纯 JWT，
+    // 故需剥掉前缀。
     appendToken(url) {
-        const token = (typeof getAuthToken === 'function') ? getAuthToken() : localStorage.getItem('token');
+        let token = (typeof getAuthToken === 'function') ? getAuthToken() : localStorage.getItem('access_token');
         if (!token) return url;
+        // 剥掉 "bearer " / "Bearer " 前缀
+        const idx = token.indexOf(' ');
+        if (idx > 0) token = token.slice(idx + 1);
         const sep = url.indexOf('?') === -1 ? '?' : '&';
         return `${url}${sep}token=${encodeURIComponent(token)}`;
     }
@@ -1623,9 +1628,17 @@ class TrainingManager {
         closeBtn.style.fontWeight = 'bold';
         closeBtn.style.cursor = 'pointer';
         closeBtn.style.lineHeight = '1';
-        closeBtn.onclick = function() {
-            cleanupAndClose();
+        // 清理函数：关闭弹窗并停止定时器（所有关闭路径统一调用，避免定时器泄漏）
+        const cleanup = () => {
+            window.memoryManager.clearInterval(autoRefresh);
+            if (typeof PollingManager !== 'undefined') {
+                PollingManager.removePoll(`training_logs_${taskId}`);
+            }
+            if (document.body.contains(modal)) {
+                document.body.removeChild(modal);
+            }
         };
+        closeBtn.onclick = cleanup;
         modalContent.appendChild(closeBtn);
 
         // 添加日志内容区域
@@ -1734,9 +1747,7 @@ class TrainingManager {
         const closeButton = document.createElement('button');
         closeButton.textContent = '关闭';
         closeButton.className = 'btn btn-secondary';
-        closeButton.onclick = function() {
-            cleanupAndClose();
-        };
+        closeButton.onclick = cleanup;
         rightButtons.appendChild(closeButton);
 
         // 将模态框添加到文档中
@@ -1847,26 +1858,12 @@ class TrainingManager {
             PollingManager.addPoll(`training_logs_${taskId}`, autoRefresh);
         }
 
-        // 统一的清理并关闭函数：清除定时器 + 从轮询管理器移除 + 移除 DOM
-        const cleanupAndClose = () => {
-            window.memoryManager.clearInterval(autoRefresh);
-            if (typeof PollingManager !== 'undefined') {
-                PollingManager.removePoll(`training_logs_${taskId}`);
-            }
-            // 移除 modal 级点击监听，避免内存泄漏
-            modal.removeEventListener('click', onModalClick);
-            if (document.body.contains(modal)) {
-                document.body.removeChild(modal);
-            }
-        };
-
-        // 点击模态框外部关闭（用 modal 级监听，不再覆盖 window.onclick）
-        const onModalClick = (event) => {
+        // 点击模态框外部关闭（在 modal 上监听，不污染 window.onclick）
+        modal.onclick = (event) => {
             if (event.target === modal) {
-                cleanupAndClose();
+                cleanup();
             }
         };
-        modal.addEventListener('click', onModalClick);
     }
 
     // 查看训练详情
@@ -1972,8 +1969,9 @@ class TrainingManager {
         tabIterate.innerHTML = '<p style="color:#6b7280;">切换到此标签页将加载迭代训练表单...</p>';
         tabContent.appendChild(tabIterate);
 
-        // Tab 切换逻辑（懒加载：首次切换到 metrics/iterate 时才渲染）
-        let metricsLoaded = false;
+        // Tab 切换逻辑
+        // - metrics：每次切到都重新拉取（训练中可看到最新进度）
+        // - iterate：懒加载（首次切换才渲染），避免用户已填的表单被重置
         let iterateLoaded = false;
         tabNav.querySelectorAll('.nav-link').forEach(link => {
             link.onclick = (e) => {
@@ -1985,11 +1983,11 @@ class TrainingManager {
                 tabContent.querySelectorAll('.tab-pane').forEach(p => {
                     p.classList.toggle('active', p.dataset.tabPane === target);
                 });
-                // 懒加载
-                if (target === 'metrics' && !metricsLoaded) {
-                    metricsLoaded = true;
+                // metrics：每次切到都重新拉取最新数据
+                if (target === 'metrics') {
                     this._renderMetricsTab(tabMetrics, taskId);
                 }
+                // iterate：首次切换才渲染
                 if (target === 'iterate' && !iterateLoaded) {
                     iterateLoaded = true;
                     this._renderIterateTab(tabIterate, taskId, modal);
@@ -2021,7 +2019,7 @@ class TrainingManager {
         //<button class="btn btn-success" id="iterate-submit-btn">创建并启动迭代训练</button>
 
         // 添加"迭代训练"快捷按钮：切换到第三个 tab（不在此处提交，提交按钮在 Tab3 表单内）
-        const trainBtn = document.createElement('button');
+        /*const trainBtn = document.createElement('button');
         trainBtn.textContent = '迭代训练';
         trainBtn.className = 'btn btn-success';
         trainBtn.style.marginRight = '10px';
@@ -2039,7 +2037,7 @@ class TrainingManager {
                 this._renderIterateTab(tabIterate, taskId, modal);
             }
         };
-        leftButtons.appendChild(trainBtn);
+        leftButtons.appendChild(trainBtn);*/
 
         // 添加TensorBoard按钮
         const tensorboardBtn = document.createElement('button');
@@ -2257,10 +2255,25 @@ class TrainingManager {
                     </div>
                 </div>
                 <div class="card mb-4">
-                    <div class="card-header">训练产物图</div>
-                    <div class="card-body" id="metrics-artifacts-${taskId}"></div>
+                    <div class="card-header" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;" data-toggle-target="metrics-artifacts-${taskId}">
+                        <span>训练产物图</span>
+                        <span class="chevron">▶</span>
+                    </div>
+                    <div class="card-body" id="metrics-artifacts-${taskId}" style="display:none;"></div>
                 </div>`;
             container.innerHTML = html;
+
+            // 绑定可收缩卡片头部点击
+            container.querySelectorAll('[data-toggle-target]').forEach(h => {
+                h.addEventListener('click', function() {
+                    const target = document.getElementById(this.dataset.toggleTarget);
+                    if (!target) return;
+                    const hidden = target.style.display === 'none';
+                    target.style.display = hidden ? '' : 'none';
+                    const chevron = this.querySelector('.chevron');
+                    if (chevron) chevron.textContent = hidden ? '▼' : '▶';
+                });
+            });
 
             // 绘制 Loss 曲线（box/cls/dfl）
             if (ChartLib) {
@@ -2299,35 +2312,41 @@ class TrainingManager {
             }
 
             // 加载产物图（results.png / confusion_matrix.png / val_batch 预测图）
+            // 直接生成 <img> 标签，让浏览器自行 GET；缺失的通过 onerror 静默移除
+            // （FastAPI @router.get 不响应 HEAD 请求，HEAD 探测会拿到 405，故改用此方案）
             const artifactsBox = document.getElementById(`metrics-artifacts-${taskId}`);
             const artifactNames = ['results.png', 'confusion_matrix.png', 'val_batch0_pred.jpg', 'val_batch1_pred.jpg', 'val_batch2_pred.jpg'];
             if (artifactsBox) {
-                // 逐个尝试加载，缺失的 404 静默跳过
                 artifactsBox.innerHTML = '<p class="text-muted small">正在加载产物图...</p>';
-                const loaded = [];
-                for (const name of artifactNames) {
-                    try {
-                        const checkResp = await authenticatedFetch(`${API_URL}/training/${taskId}/artifact/${name}`, { method: 'HEAD' });
-                        if (checkResp.ok) {
-                            const img = document.createElement('img');
-                            img.src = this.appendToken(`${API_URL}/training/${taskId}/artifact/${name}`);
-                            img.alt = name;
-                            img.style.maxWidth = '100%';
-                            img.style.marginTop = '10px';
-                            img.style.border = '1px solid #dee2e6';
-                            img.style.borderRadius = '4px';
-                            loaded.push(img);
+                const placeholder = artifactsBox.querySelector('p');
+                let successCount = 0;
+                let finishedCount = 0;
+                const total = artifactNames.length;
+                artifactNames.forEach(name => {
+                    const img = document.createElement('img');
+                    img.src = this.appendToken(`${API_URL}/training/${taskId}/artifact/${name}`);
+                    img.alt = name;
+                    img.style.maxWidth = '100%';
+                    img.style.marginTop = '10px';
+                    img.style.border = '1px solid #dee2e6';
+                    img.style.borderRadius = '4px';
+                    img.style.display = 'none';  // 加载成功后才显示
+                    img.onload = () => {
+                        img.style.display = 'block';
+                        successCount++;
+                        finishedCount++;
+                        if (placeholder && placeholder.parentNode) placeholder.remove();
+                    };
+                    img.onerror = () => {
+                        img.remove();
+                        finishedCount++;
+                        // 全部请求都结束且一个都没成功 -> 显示"暂无训练产物图"
+                        if (finishedCount === total && successCount === 0) {
+                            artifactsBox.innerHTML = '<p class="text-muted">暂无训练产物图</p>';
                         }
-                    } catch (e) {
-                        // 静默跳过缺失的产物
-                    }
-                }
-                if (loaded.length === 0) {
-                    artifactsBox.innerHTML = '<p class="text-muted">暂无训练产物图</p>';
-                } else {
-                    artifactsBox.innerHTML = '';
-                    loaded.forEach(img => artifactsBox.appendChild(img));
-                }
+                    };
+                    artifactsBox.appendChild(img);
+                });
             }
 
             // ===== 训练解读卡片 =====
@@ -2351,11 +2370,34 @@ class TrainingManager {
         card.className = 'card mb-4 interpretation-card';
         card.style.marginTop = '20px';
 
-        let html = '<div class="card-header">训练解读</div><div class="card-body">';
+        // 可收缩卡片：header 点击切换 body 显示，默认展开
+        const bodyId = `interpretation-body-${Date.now()}`;
+        const header = document.createElement('div');
+        header.className = 'card-header';
+        header.style.cssText = 'cursor:pointer;display:flex;justify-content:space-between;align-items:center;';
+        header.dataset.toggleTarget = bodyId;
+        header.innerHTML = '<span>训练解读</span><span class="chevron">▶</span>';
+        header.addEventListener('click', function() {
+            const target = document.getElementById(this.dataset.toggleTarget);
+            if (!target) return;
+            const hidden = target.style.display === 'none';
+            target.style.display = hidden ? '' : 'none';
+            const chevron = this.querySelector('.chevron');
+            if (chevron) chevron.textContent = hidden ? '▼' : '▶';
+        });
+        card.appendChild(header);
+
+        const body = document.createElement('div');
+        body.className = 'card-body';
+        body.id = bodyId;
+        body.style.display = 'none';  // 默认收缩
+
+        let html = '';
 
         if (!data.available || total === 0) {
             html += '<p class="text-muted">暂无足够数据用于解读</p>';
-            card.innerHTML = html;
+            body.innerHTML = html;
+            card.appendChild(body);
             container.appendChild(card);
             return;
         }
@@ -2365,52 +2407,96 @@ class TrainingManager {
         // 1. 已训练轮次
         html += `<p><strong>已训练轮次：</strong>${total} 轮</p>`;
 
-        // 2. Loss 下降幅度（以 box_loss 为代表）
-        const boxLoss = data.box_loss || [];
-        if (boxLoss.length >= 2) {
-            const firstLoss = boxLoss[0];
-            const lastLoss = boxLoss[last];
-            const dropPct = ((firstLoss - lastLoss) / firstLoss * 100).toFixed(1);
-            // 近 10 轮下降趋势
+        // 辅助函数：生成单个指标的变化描述（首->末 + 近10轮）
+        // 参数：arr 数据数组，lowerBetter=true 表示越低越好（loss 类），false 表示越高越好（mAP 类）
+        const buildMetricNarrative = (arr, lowerBetter) => {
+            const valid = arr.filter(v => v !== null && v !== undefined);
+            if (valid.length < 2) return null;
+
+            const first = arr[0];
+            const lastVal = arr[last];
+            const deltaPct = first !== 0 ? (Math.abs(lastVal - first) / Math.abs(first) * 100).toFixed(1) : '0.0';
+            // 近 10 轮变化
             const recentStart = Math.max(0, total - 10);
-            const recentLoss = boxLoss.slice(recentStart);
-            let recentDropPct = '0.0';
-            if (recentLoss.length >= 2 && recentLoss[0] !== 0) {
-                recentDropPct = ((recentLoss[0] - recentLoss[recentLoss.length - 1]) / Math.abs(recentLoss[0]) * 100).toFixed(1);
+            const recent = arr.slice(recentStart).filter(v => v !== null && v !== undefined);
+            let recentPct = '0.0';
+            if (recent.length >= 2 && recent[0] !== 0) {
+                recentPct = (Math.abs(recent[0] - recent[recent.length - 1]) / Math.abs(recent[0]) * 100).toFixed(1);
             }
-            html += `<p><strong>box_loss：</strong>从 ${firstLoss.toFixed(4)} 降至 ${lastLoss.toFixed(4)}（下降 ${dropPct}%），近 10 轮下降 ${recentDropPct}%</p>`;
-        }
+            // 最优值
+            const bestVal = lowerBetter ? Math.min(...valid) : Math.max(...valid);
+            const bestEpoch = arr.indexOf(bestVal) + 1;
 
-        // 3. mAP 提升（mAP50）
-        const map50 = data.mAP50 || [];
-        if (map50.length >= 2) {
-            const validMap = map50.filter(v => v !== null && v !== undefined);
-            const firstMap = map50[0];
-            const lastMap = map50[last];
-            if (validMap.length > 0) {
-                const bestMap = Math.max(...validMap);
-                const bestEpoch = map50.indexOf(bestMap) + 1;
-                html += `<p><strong>mAP50：</strong>从 ${firstMap.toFixed(4)} 升至 ${lastMap.toFixed(4)}`;
-                if (lastMap !== bestMap) {
-                    html += `（最优 ${bestMap.toFixed(4)}，出现在第 ${bestEpoch} 轮）`;
+            // 方向判定
+            const improved = lowerBetter ? (lastVal < first) : (lastVal > first);
+            const direction = improved ? (lowerBetter ? '下降' : '上升') : (lowerBetter ? '上升' : '下降');
+
+            return { first, lastVal, deltaPct, recentPct, bestVal, bestEpoch, direction, improved };
+        };
+
+        // 辅助函数：渲染单个指标（含义+数据+总结合并为一段）
+        const renderMetric = (m, lowerBetter) => {
+            const arr = data[m.key] || [];
+            const n = buildMetricNarrative(arr, lowerBetter);
+            let text = `<strong>${m.name}：</strong>${m.desc}`;
+            if (!n) {
+                text += ' 当前数据不足，暂无变化分析。';
+                return `<p>${text}</p>`;
+            }
+            text += ` 第 1 轮到第 ${total} 轮从 ${n.first.toFixed(4)} ${n.direction}至 ${n.lastVal.toFixed(4)}（${n.direction} ${n.deltaPct}%），近 10 轮 ${n.direction} ${n.recentPct}%`;
+            if (n.bestEpoch === total) {
+                text += '，当前为最优值。';
+            } else {
+                text += `，最优 ${n.bestVal.toFixed(4)} 出现在第 ${n.bestEpoch} 轮。`;
+            }
+            // 口语化总结
+            if (lowerBetter) {
+                if (n.improved) {
+                    text += parseFloat(n.recentPct) < 2
+                        ? ` ${m.name} 还在下降但已趋缓，接近收敛。`
+                        : ` ${m.name} 持续下降，模型画的框越来越准了。`;
+                } else {
+                    text += ` ${m.name} 不降反升，训练可能发散，考虑降低学习率。`;
                 }
-                html += '</p>';
+            } else {
+                if (n.improved) {
+                    text += parseFloat(n.recentPct) < 2
+                        ? ` ${m.name} 提升已趋缓，接近天花板。`
+                        : ` ${m.name} 持续提升，模型越来越准。`;
+                } else {
+                    text += ` ${m.name} 有所回落，可能开始过拟合，注意观察。`;
+                }
             }
+            return `<p>${text}</p>`;
+        };
+
+        // ===== Loss 类指标（越低越好）=====
+        const lossMetrics = [
+            { key: 'box_loss', name: 'box_loss', desc: '负责画出物体的边界框（Bounding Box）。它计算预测出的框和真实正确的框之间的距离误差。也就是看模型画的框是不是严丝合缝地贴着物体边缘。' },
+            { key: 'cls_loss', name: 'cls_loss', desc: '负责判断框里是什么物体（分类）。它计算模型预测的类别和真实标签之间的误差。也就是看模型认不认得框里的东西是猫是狗还是车。' },
+            { key: 'dfl_loss', name: 'dfl_loss', desc: '负责微调边界框的边缘精度（Distribution Focal Loss）。它让模型更精细地回归框的边缘位置，让框贴得更紧。box_loss 管框的大致位置，dfl_loss 管框的边缘细节。' }
+        ];
+
+        for (const m of lossMetrics) {
+            html += renderMetric(m, true);
         }
 
-        // 4. mAP50-95（补充信息）
-        const map5095 = data.mAP50_95 || [];
-        if (map5095.length >= 2) {
-            const validMap95 = map5095.filter(v => v !== null && v !== undefined);
-            if (validMap95.length > 0) {
-                const lastMap95 = map5095[last];
-                const bestMap95 = Math.max(...validMap95);
-                html += `<p><strong>mAP50-95：</strong>当前 ${lastMap95.toFixed(4)}，最优 ${bestMap95.toFixed(4)}</p>`;
-            }
+        // ===== mAP 类指标（越高越好）=====
+        const mapMetrics = [
+            { key: 'mAP50', name: 'mAP50', desc: '在 IoU=0.5 阈值下的平均精度。IoU=0.5 意味着预测框和真实框重合度超过 50% 就算检测正确。这是最宽松的标准下的检测精度，反映模型"大概能找到物体"的能力。' },
+            { key: 'mAP50_95', name: 'mAP50-95', desc: '在 IoU 从 0.5 到 0.95（每 0.05 一档）的平均精度。这是更严格的标准--框要画得很贴合才算对。它反映模型"框画得准不准"的精细能力，比 mAP50 更能体现真实水平。' },
+            { key: 'precision', name: 'precision', desc: '精确率：模型预测为正的样本中，真正是正的比例。通俗说"模型说有的，里面有多少真的是有"。高 precision = 误报少（模型不会瞎报）。' },
+            { key: 'recall', name: 'recall', desc: '召回率：真实的正样本中，被模型找出来的比例。通俗说"实际有的，模型找到了多少"。高 recall = 漏检少（模型不会漏报）。' }
+        ];
+
+        for (const m of mapMetrics) {
+            html += renderMetric(m, false);
         }
 
-        // 5. 一句话建议（规则匹配）
+        // ===== 优化建议 =====
         let advice = '';
+        const boxLoss = data.box_loss || [];
+        const map50 = data.mAP50 || [];
         const recentMap = (map50 || []).slice(Math.max(0, total - 10)).filter(v => v !== null && v !== undefined);
         const lastBoxLoss = boxLoss.length >= 1 ? boxLoss[last] : null;
         const firstBoxLoss = boxLoss.length >= 1 ? boxLoss[0] : null;
@@ -2434,10 +2520,10 @@ class TrainingManager {
         } else {
             advice = '📈 训练进行中，请继续观察曲线变化';
         }
-        html += `<p><strong>优化建议：</strong>${advice}</p>`;
+        html += `<hr><p><strong>优化建议：</strong>${advice}</p>`;
 
-        html += '</div>';
-        card.innerHTML = html;
+        body.innerHTML = html;
+        card.appendChild(body);
         container.appendChild(card);
     }
 
