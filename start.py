@@ -9,6 +9,9 @@ from app.db.init_db import init_db
 sys.path.append(str(Path(__file__).resolve().parent))
 from init_db import init_database
 
+# 项目根目录（绝对路径）
+_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 def start_app():
     """启动YOLOv8训练与检测平台"""
     print("正在启动YOLOv8训练与检测平台...")
@@ -26,16 +29,7 @@ def start_app():
             "app.main:app",
             host="0.0.0.0",
             port=8000,
-            reload=True,
-            # 排除训练产物目录：train_script.py / results.csv / 模型权重等写入
-            # 会触发 watchfiles 重载，导致服务重启并杀掉训练子进程
-            reload_excludes=[
-                "logs/tensorboard/*",
-                "logs/tensorboard",
-                "app/static/models/*",
-                "app/static/models",
-                "models/*",
-            ],
+            reload=False,
         )
     else:
         print("数据库初始化失败，无法启动应用程序。")

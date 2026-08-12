@@ -19,6 +19,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# 项目根目录（绝对路径）
+_BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 if __name__ == "__main__":
     try:
         # Initialize database
@@ -39,16 +42,7 @@ if __name__ == "__main__":
             "app.main:app",
             host="0.0.0.0",
             port=9000,
-            reload=True,
-            # 排除训练产物目录：train_script.py / results.csv / 模型权重等写入
-            # 会触发 watchfiles 重载，导致服务重启并杀掉训练子进程
-            reload_excludes=[
-                "logs/tensorboard/*",
-                "logs/tensorboard",
-                "app/static/models/*",
-                "app/static/models",
-                "models/*",
-            ],
+            reload=False,
         )
     except Exception as e:
         logger.error(f"Error during startup: {e}", exc_info=True)
