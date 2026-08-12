@@ -1760,28 +1760,57 @@ def get_training_metrics(db: Session, task_id: str) -> Dict[str, Any]:
 
     csv_path = Path(output_dir) / "exp" / "results.csv"
 
-    # 状态门控
+    # 状态门控：优先尝试解析（只要 results.csv 存在就尽力返回，不因状态拦截）
+    # - completed / training / running：正常解析
+    # - failed / cancelled / pending：若 CSV 存在也尽力解析（任务可能中断但已有部分轮次数据），否则 unavailable
+    csv_exists = csv_path.exists()
     if status in ("failed", "cancelled", "pending"):
-        return {"status": status, "available": False, "reason": "任务未成功完成"}
-    if status in ("training", "running"):
-        if not csv_path.exists():
+        if not csv_exists:
+            return {"status": status, "available": False, "reason": "任务未成功完成"}
+    elif status in ("training", "running"):
+        if not csv_exists:
             return {"status": status, "available": False, "reason": "训练进行中，暂无结果文件"}
     else:  # completed
-        if not csv_path.exists():
+        if not csv_exists:
             return {"status": status, "available": False, "reason": "results.csv 未找到"}
 
     # 表头映射：CSV 列名 -> 输出键
+    # 分割任务（segment）会有 (B) 和 (M) 两套指标，优先用 (M)（mask），(B) 作为回退；
+    # (M) 列不存在时（纯检测任务）自动回退到 (B) 列
     header_map = {
         "epoch": "epochs",
+        "metrics/mAP50(M)": "mAP50",
         "metrics/mAP50(B)": "mAP50",
+        "metrics/mAP50-95(M)": "mAP50_95",
         "metrics/mAP50-95(B)": "mAP50_95",
         "train/box_loss": "box_loss",
+        "train/seg_loss": "seg_loss",
         "train/cls_loss": "cls_loss",
         "train/dfl_loss": "dfl_loss",
+        "metrics/precision(M)": "precision",
         "metrics/precision(B)": "precision",
+        "metrics/recall(M)": "recall",
         "metrics/recall(B)": "recall",
     }
     result: Dict[str, List[float]] = {key: [] for key in header_map.values()}
+
+    # 去重：同一输出键可能有多个 CSV 列（如 (M) 和 (B)），优先第一个非空匹配
+    # 处理方式：优先 (M) 列，若 (M) 列整体为空则用 (B) 列
+    def _pick_column(reader_row, normalized_fields, priority_cols, out_key):
+        """优先用 priority_cols 中第一个存在且有值的列，全部为空则尝试其余列"""
+        for col in priority_cols:
+            raw_key = normalized_fields.get(col)
+            if raw_key is None:
+                continue
+            val = reader_row.get(raw_key)
+            if val is not None and val.strip() != "":
+                try:
+                    result[out_key].append(float(val))
+                    return True
+                except (ValueError, TypeError):
+                    continue
+        return False
+
     result["available"] = True
     result["status"] = status
 
@@ -1790,18 +1819,32 @@ def get_training_metrics(db: Session, task_id: str) -> Dict[str, Any]:
             reader = csv.DictReader(f)
             # 适配 Ultralytics 可能用空格填充表头的情况
             normalized_fields = {k.strip(): k for k in (reader.fieldnames or [])}
+            # 存在 (M) 列（分割任务）则优先 (M)，否则用 (B)
+            has_mask = any(('(M)') in col for col in normalized_fields)
             for row in reader:
-                for csv_col, out_key in header_map.items():
-                    raw_key = normalized_fields.get(csv_col)
-                    if raw_key is None:
+                for out_key in list(dict.fromkeys(header_map.values())):
+                    if out_key == "epochs":
+                        raw_key = normalized_fields.get("epoch")
+                        if raw_key is None:
+                            continue
+                        val = row.get(raw_key)
+                        if val is None or val.strip() == "":
+                            continue
+                        try:
+                            result[out_key].append(float(val))
+                        except (ValueError, TypeError):
+                            continue
                         continue
-                    val = row.get(raw_key)
-                    if val is None or val.strip() == "":
-                        continue
-                    try:
-                        result[out_key].append(float(val))
-                    except (ValueError, TypeError):
-                        continue
+                    # 收集该输出键对应的所有 CSV 列（按 header_map 中的顺序，优先 (M)）
+                    cols_for_key = [col for col, k in header_map.items() if k == out_key]
+                    if has_mask:
+                        mask_cols = [c for c in cols_for_key if '(M)' in c]
+                        box_cols = [c for c in cols_for_key if '(M)' not in c]
+                        picked = _pick_column(row, normalized_fields, mask_cols, out_key)
+                        if not picked:
+                            _pick_column(row, normalized_fields, box_cols, out_key)
+                    else:
+                        _pick_column(row, normalized_fields, cols_for_key, out_key)
     except Exception as e:
         return {"status": status, "available": False, "reason": f"解析 results.csv 失败: {e}"}
 

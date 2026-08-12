@@ -566,7 +566,7 @@ def get_training_lineage(
     """
     if not is_valid_uuid(task_id):
         raise HTTPException(status_code=400, detail="Invalid task ID format. Expected a valid UUID.")
-    lin = training_task_crud.training_task.get_lineage(db, task_id=task_id)
+    lin = training_task_crud.get_lineage(db, task_id=task_id)
     nodes = []
     for t in lin["lineage"]:
         mAP50 = None
@@ -586,6 +586,54 @@ def get_training_lineage(
             "status": t.status,
             "mAP50": mAP50,
             "mAP50_95": mAP50_95,
+            "params": params_filtered,
+            "start_time": t.start_time.isoformat() if t.start_time else None,
+            "end_time": t.end_time.isoformat() if t.end_time else None,
+        })
+    return {"lineage": nodes, "lineage_truncated": lin["lineage_truncated"]}
+
+
+@router.get("/{task_id}/compare")
+def get_training_compare(
+    task_id: str,
+    db: Session = Depends(get_db)
+):
+    """
+    获取迭代谱系（线性链，祖先在前）+ 每代完整指标数组（供总页面多代曲线叠加）。
+    现有 /lineage 只返回末值标量，本接口扩展返回完整数组：
+    {lineage: [{iteration, task_id, name, status, epochs[], mAP50[], mAP50_95[],
+                box_loss[], cls_loss[], dfl_loss[], precision[], recall[],
+                params, start_time, end_time}], lineage_truncated}
+    某代指标不可用时数组为空列表，不影响整条谱系。
+    """
+    if not is_valid_uuid(task_id):
+        raise HTTPException(status_code=400, detail="Invalid task ID format. Expected a valid UUID.")
+    lin = training_task_crud.get_lineage(db, task_id=task_id)
+    nodes = []
+    for t in lin["lineage"]:
+        metrics_arrays = {
+            "epochs": [], "mAP50": [], "mAP50_95": [],
+            "box_loss": [], "cls_loss": [], "dfl_loss": [],
+            "precision": [], "recall": [],
+        }
+        metrics_error = None
+        try:
+            metrics = training_service.get_training_metrics(db, str(t.id))
+            if metrics.get("available"):
+                for key in metrics_arrays:
+                    metrics_arrays[key] = metrics.get(key, []) or []
+            else:
+                metrics_error = metrics.get("reason") or "指标不可用"
+        except Exception as e:
+            metrics_error = str(e)
+        params_filtered = {k: v for k, v in (t.parameters or {}).items() if k != "output_dir"}
+        nodes.append({
+            "iteration": getattr(t, "iteration", 1) or 1,
+            "task_id": str(t.id),
+            "name": t.name,
+            "status": t.status,
+            "metrics_error": metrics_error,
+            **metrics_arrays,
             "params": params_filtered,
             "start_time": t.start_time.isoformat() if t.start_time else None,
             "end_time": t.end_time.isoformat() if t.end_time else None,
