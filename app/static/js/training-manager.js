@@ -1,4 +1,17 @@
 // 训练管理模块
+// 全局样式：弹窗头部固定 + 内容区隐藏原生滚动条
+(function() {
+    if (!document.getElementById('training-manager-modal-style')) {
+        const style = document.createElement('style');
+        style.id = 'training-manager-modal-style';
+        style.textContent = `
+.modal-scroll-area { scrollbar-width: none; -ms-overflow-style: none; }
+.modal-scroll-area::-webkit-scrollbar { display: none; }
+`;
+        document.head.appendChild(style);
+    }
+})();
+
 class TrainingManager {
     constructor() {
         // 训练管理相关属性
@@ -1889,7 +1902,7 @@ class TrainingManager {
 
         // 创建模态框内容
         const modalContent = document.createElement('div');
-        modalContent.className = 'modal-content';
+        modalContent.className = 'modal-content modal-fixed-header';
         modalContent.style.backgroundColor = '#fefefe';
         modalContent.style.color = '#1f2937';
         modalContent.style.margin = '5% auto';
@@ -1897,8 +1910,10 @@ class TrainingManager {
         modalContent.style.border = '1px solid #888';
         modalContent.style.width = '80%';
         modalContent.style.maxHeight = '80%';
-        modalContent.style.overflow = 'auto';
         modalContent.style.position = 'relative';
+        modalContent.style.display = 'flex';
+        modalContent.style.flexDirection = 'column';
+        modalContent.style.overflow = 'hidden';
 
         // 添加标题
         const title = document.createElement('h2');
@@ -1922,26 +1937,31 @@ class TrainingManager {
         modalContent.appendChild(closeBtn);
 
         // ===== 单页结构（tab2/tab3 已移到列表按钮，详情弹窗只保留基本信息）=====
+        // 内容滚动区（头部固定，内容独立滚动）
+        const scrollArea = document.createElement('div');
+        scrollArea.className = 'modal-scroll-area';
+        scrollArea.style.cssText = 'flex:1;overflow-y:auto;margin-top:15px;';
+        modalContent.appendChild(scrollArea);
+
         // 添加详情内容区域
         const detailsContainer = document.createElement('div');
         detailsContainer.className = 'details-container';
         detailsContainer.style.marginBottom = '20px';
-        detailsContainer.style.marginTop = '15px';
         detailsContainer.innerHTML = '<p>正在加载训练详情...</p>';
-        modalContent.appendChild(detailsContainer);
+        scrollArea.appendChild(detailsContainer);
 
         // 添加进度监控区域
         const progressContainer = document.createElement('div');
         progressContainer.className = 'progress-container';
         progressContainer.style.marginBottom = '20px';
-        modalContent.appendChild(progressContainer);
+        scrollArea.appendChild(progressContainer);
 
         // 添加按钮容器
         const buttonContainer = document.createElement('div');
         buttonContainer.style.display = 'flex';
         buttonContainer.style.justifyContent = 'space-between';
         buttonContainer.style.marginTop = '15px';
-        modalContent.appendChild(buttonContainer);
+        scrollArea.appendChild(buttonContainer);
 
         // 添加左侧按钮组
         const leftButtons = document.createElement('div');
@@ -2360,11 +2380,12 @@ class TrainingManager {
             return { first, lastVal, deltaPct, recentPct, bestVal, bestEpoch, direction, improved };
         };
 
-        // 辅助函数：渲染单个指标（含义+数据+总结合并为一段）
+        // 辅助函数：渲染单个指标（名称+数据+总结为一段，含义说明放在名称悬浮提示）
         const renderMetric = (m, lowerBetter) => {
             const arr = data[m.key] || [];
             const n = buildMetricNarrative(arr, lowerBetter);
-            let text = `<strong>${m.name}：</strong>${m.desc}`;
+            // 指标含义说明放入名称的悬浮提示（Bootstrap tooltip，不可用时浏览器原生 title）
+            let text = `<strong data-bs-toggle="tooltip" data-bs-placement="top" title="${m.desc}">${m.name}</strong>：`;
             if (!n) {
                 text += ' 当前数据不足，暂无变化分析。';
                 return `<p>${text}</p>`;
@@ -2451,6 +2472,23 @@ class TrainingManager {
         body.innerHTML = html;
         card.appendChild(body);
         container.appendChild(card);
+
+        // 初始化 Bootstrap tooltip（动态插入的元素需手动初始化；bootstrap 未加载时退化用浏览器原生 title）
+        // 使用自定义 class 提高 z-index，避免被自定义 modal（z-index 9999）遮挡
+        if (window.bootstrap && window.bootstrap.Tooltip) {
+            if (!document.getElementById('metrics-tooltip-style')) {
+                const style = document.createElement('style');
+                style.id = 'metrics-tooltip-style';
+                style.textContent = `
+.metrics-tooltip { z-index: 99999 !important; }
+.metrics-tooltip .tooltip-inner { max-width: 400px; text-align: left; }
+`;
+                document.head.appendChild(style);
+            }
+            body.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(el => {
+                new window.bootstrap.Tooltip(el, { customClass: 'metrics-tooltip' });
+            });
+        }
     }
 
     // ===== Tab 3: 迭代训练表单 =====
@@ -2556,7 +2594,7 @@ class TrainingManager {
     async showLineageCompare(taskId) {
         const modal = this.createModal();
         const modalContent = document.createElement('div');
-        modalContent.className = 'modal-content';
+        modalContent.className = 'modal-content modal-fixed-header';
         modalContent.style.backgroundColor = '#fefefe';
         modalContent.style.color = '#1f2937';
         modalContent.style.margin = '5% auto';
@@ -2564,8 +2602,10 @@ class TrainingManager {
         modalContent.style.border = '1px solid #888';
         modalContent.style.width = '80%';
         modalContent.style.maxHeight = '85%';
-        modalContent.style.overflow = 'auto';
         modalContent.style.position = 'relative';
+        modalContent.style.display = 'flex';
+        modalContent.style.flexDirection = 'column';
+        modalContent.style.overflow = 'hidden';
 
         const title = document.createElement('h2');
         title.textContent = '迭代谱系对比';
@@ -2585,7 +2625,8 @@ class TrainingManager {
         modalContent.appendChild(closeBtn);
 
         const content = document.createElement('div');
-        content.style.marginTop = '15px';
+        content.className = 'modal-scroll-area';
+        content.style.cssText = 'flex:1;overflow-y:auto;margin-top:15px;';
         content.innerHTML = '<p class="text-muted">正在加载迭代谱系...</p>';
         modalContent.appendChild(content);
 
@@ -2697,8 +2738,8 @@ class TrainingManager {
     async showMetricsOverview(taskId) {
         const modal = this.createModal();
         const modalContent = document.createElement('div');
-        modalContent.className = 'modal-content';
-        modalContent.style.cssText = 'background-color:#fefefe;color:#1f2937;margin:2% auto;padding:20px;border:1px solid #888;width:92%;max-height:92%;overflow:auto;position:relative;';
+        modalContent.className = 'modal-content modal-fixed-header';
+        modalContent.style.cssText = 'background-color:#fefefe;color:#1f2937;margin:2% auto;padding:20px;border:1px solid #888;width:92%;max-height:92%;position:relative;display:flex;flex-direction:column;overflow:hidden;';
 
         // 标题 + 返回按钮
         const header = document.createElement('div');
@@ -2723,6 +2764,8 @@ class TrainingManager {
 
         // 内容区
         const content = document.createElement('div');
+        content.className = 'modal-scroll-area';
+        content.style.cssText = 'flex:1;overflow-y:auto;margin-top:15px;';
         content.innerHTML = '<p class="text-muted">正在加载训练指标...</p>';
         modalContent.appendChild(content);
 
@@ -2749,18 +2792,20 @@ class TrainingManager {
 
                 const ChartLib = await this.loadChartJs();
 
-                // 1. 多代 mAP 叠加折线图
+                // 1. 多代 mAP + Loss 叠加折线图（左右一行布局）
                 let html = `
-                    <div class="card mb-4">
-                        <div class="card-header">多代 mAP 对比（随 epoch 变化）</div>
-                        <div class="card-body">
-                            <canvas id="overview-map-chart" height="220"></canvas>
+                    <div style="display:flex;flex-wrap:wrap;gap:20px;">
+                        <div class="card mb-4" style="flex:1;min-width:320px;">
+                            <div class="card-header">多代 mAP 对比（随 epoch 变化）</div>
+                            <div class="card-body">
+                                <canvas id="overview-map-chart" height="220"></canvas>
+                            </div>
                         </div>
-                    </div>
-                    <div class="card mb-4">
-                        <div class="card-header">多代 Loss 对比（随 epoch 变化）</div>
-                        <div class="card-body">
-                            <canvas id="overview-loss-chart" height="220"></canvas>
+                        <div class="card mb-4" style="flex:1;min-width:320px;">
+                            <div class="card-header">多代 Loss 对比（随 epoch 变化）</div>
+                            <div class="card-body">
+                                <canvas id="overview-loss-chart" height="220"></canvas>
+                            </div>
                         </div>
                     </div>
                     <div class="card mb-4">

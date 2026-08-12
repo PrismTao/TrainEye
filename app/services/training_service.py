@@ -825,6 +825,8 @@ def start_training(db: Session, task_id: str) -> TrainingTask:
         weights_path = db_task.base_weights
         print(f"\n=== 使用迭代基础权重: {weights_path} ===")
 
+    print(f"[START-DEBUG] task_id={task_id}, model_id={db_task.model_id}, base_weights={getattr(db_task, 'base_weights', None)}, 最终 weights_path={weights_path}, parameters.output_dir={(db_task.parameters or {}).get('output_dir')}", flush=True)
+
     # 更新任务状态
     db_task = training_task.update(db, db_obj=db_task, obj_in={
         "status": "pending",
@@ -881,6 +883,7 @@ def start_training(db: Session, task_id: str) -> TrainingTask:
     # 创建输出目录
     output_dir = os.path.join(settings.STATIC_DIR, "models", f"training_{task_id}")
     os.makedirs(output_dir, exist_ok=True)
+    print(f"[START-DEBUG] 子任务 output_dir={output_dir} (独立目录={task_id})", flush=True)
 
     # 创建TensorBoard日志目录
     tensorboard_dir = os.path.join(settings.TENSORBOARD_LOGS_DIR, str(task_id))
@@ -1006,6 +1009,7 @@ def start_training(db: Session, task_id: str) -> TrainingTask:
     dataset_yaml_abs = Path(dataset_yaml).absolute()
     output_dir_abs = Path(output_dir).absolute()
     model_file_abs = model_file.absolute()
+    print(f"[START-DEBUG] model_file(实际写入脚本的起始权重)={model_file_abs}", flush=True)
 
     # 创建训练脚本
     script_path = os.path.join(tensorboard_dir, "train_script.py")
@@ -1952,6 +1956,22 @@ def iterate_training(db: Session, task_id: str, new_params: Dict[str, Any], owne
         base_weights=str(best_pt),
     )
     child = training_task.create(db, obj_in=child_in)
+
+    # ===== 迭代训练调试日志 =====
+    print(f"\n[ITERATE-DEBUG] ========================", flush=True)
+    print(f"[ITERATE-DEBUG] 父任务 id: {task_id}")
+    print(f"[ITERATE-DEBUG] 父任务 name: {parent.name}")
+    print(f"[ITERATE-DEBUG] 父任务 output_dir: {output_dir}")
+    print(f"[ITERATE-DEBUG] 父任务 best_pt: {best_pt} 存在={best_pt.exists()}")
+    print(f"[ITERATE-DEBUG] 父任务 model_id: {parent.model_id}")
+    print(f"[ITERATE-DEBUG] 子任务 id: {child.id}")
+    print(f"[ITERATE-DEBUG] 子任务 name: {child.name}")
+    print(f"[ITERATE-DEBUG] 子任务 base_weights 列: {getattr(child, 'base_weights', None)}")
+    print(f"[ITERATE-DEBUG] 子任务 model_id: {child.model_id}")
+    print(f"[ITERATE-DEBUG] 子任务 parameters 含 output_dir? {'output_dir' in (child.parameters or {})}")
+    print(f"[ITERATE-DEBUG] 子任务 epochs={ (child.parameters or {}).get('epochs') }, batch={ (child.parameters or {}).get('batch_size') }, lr0={ (child.parameters or {}).get('lr0') }, img_size={ (child.parameters or {}).get('img_size') }")
+    print(f"[ITERATE-DEBUG] 子任务 dataset_id: {child.dataset_id}")
+    print(f"[ITERATE-DEBUG] ========================", flush=True)
 
     # 归属
     if owner_id and hasattr(child, "owner_id"):
