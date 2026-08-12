@@ -30,6 +30,14 @@ def start_app():
             host="0.0.0.0",
             port=8000,
             reload=False,
+            # reload=True,
+            # # 排除训练产物目录（必须用绝对路径：watchfiles 回调的 path 是绝对路径，
+            # # 相对路径的 exclude_dir 永远不会匹配 path.parents，导致排除失效）
+            # reload_excludes=[
+            #     os.path.join(_BASE_DIR, "logs", "tensorboard"),
+            #     os.path.join(_BASE_DIR, "app", "static", "models"),
+            #     os.path.join(_BASE_DIR, "models"),
+            # ],
         )
     else:
         print("数据库初始化失败，无法启动应用程序。")
