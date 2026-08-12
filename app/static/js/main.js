@@ -585,8 +585,10 @@ function loadPage(page) {
     if (currentPage === page) return;
     
     // 在切换页面之前清理当前页面的资源
-    if (currentPage === 'training' && typeof stopTrainingTasksAutoRefresh === 'function') {
-        stopTrainingTasksAutoRefresh();
+    if (currentPage === 'training') {
+        if (typeof window.trainingManager !== 'undefined' && typeof window.trainingManager.stopTrainingTasksAutoRefresh === 'function') {
+            window.trainingManager.stopTrainingTasksAutoRefresh();
+        }
     }
     
     // 清理视频检测页面的资源
