@@ -22,7 +22,21 @@ def start_app():
         
         # 启动应用程序
         print("启动Web服务器...")
-        uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)
+        uvicorn.run(
+            "app.main:app",
+            host="0.0.0.0",
+            port=8000,
+            reload=True,
+            # 排除训练产物目录：train_script.py / results.csv / 模型权重等写入
+            # 会触发 watchfiles 重载，导致服务重启并杀掉训练子进程
+            reload_excludes=[
+                "logs/tensorboard/*",
+                "logs/tensorboard",
+                "app/static/models/*",
+                "app/static/models",
+                "models/*",
+            ],
+        )
     else:
         print("数据库初始化失败，无法启动应用程序。")
         sys.exit(1)

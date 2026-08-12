@@ -35,6 +35,20 @@ if __name__ == "__main__":
 
         # Start server
         logger.info("Starting server...")
-        uvicorn.run("app.main:app", host="0.0.0.0", port=9000, reload=True)
+        uvicorn.run(
+            "app.main:app",
+            host="0.0.0.0",
+            port=9000,
+            reload=True,
+            # 排除训练产物目录：train_script.py / results.csv / 模型权重等写入
+            # 会触发 watchfiles 重载，导致服务重启并杀掉训练子进程
+            reload_excludes=[
+                "logs/tensorboard/*",
+                "logs/tensorboard",
+                "app/static/models/*",
+                "app/static/models",
+                "models/*",
+            ],
+        )
     except Exception as e:
         logger.error(f"Error during startup: {e}", exc_info=True)

@@ -38,6 +38,19 @@ def is_valid_uuid(uuid_str):
     return bool(UUID_PATTERN.match(uuid_str))
 
 
+def _get_python_executable() -> str:
+    """
+    返回用于启动训练子进程的 Python 解释器路径。
+    优先使用项目 venv 的 python.exe（避免 PyCharm 调试模式下的 pydevd 包装解释器，
+    其启动训练子进程时可能崩溃并抛出 KeyboardInterrupt / 0xC000013A）。
+    找不到 venv 时回退到 sys.executable。
+    """
+    venv_python = os.path.join(settings.BASE_DIR, "venv", "Scripts", "python.exe")
+    if os.path.exists(venv_python):
+        return venv_python
+    return sys.executable
+
+
 def _check_no_running_training(db: Session, exclude_task_id: str = None):
     """
     全局并发训练检查：存在任意进行中状态的任务时拒绝启动新训练。
@@ -1088,7 +1101,7 @@ def start_training(db: Session, task_id: str) -> TrainingTask:
             env['PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION'] = 'cpp'
         
         training_process = subprocess.Popen(
-            [sys.executable, script_path],
+            [_get_python_executable(), script_path],
             stdout=log_file,
             stderr=log_file,
             text=True,
@@ -1505,7 +1518,7 @@ print(f"结果摘要: {{results}}")
     # 启动训练进程
     try:
         training_process = subprocess.Popen(
-            [sys.executable, "-c", python_code],
+            [_get_python_executable(), "-c", python_code],
             stdout=log_file,
             stderr=log_file,
             text=True,
