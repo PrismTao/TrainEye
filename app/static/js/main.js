@@ -299,7 +299,42 @@ function showConfirm(message, title) {
     });
 }
 
-// 带认证的fetch请求
+// 解析 JWT 的过期时间（秒级时间戳）；解析失败返回 null
+function _decodeJwtExp(token) {
+    try {
+        // JWT 格式: header.payload.signature
+        const parts = token.split('.');
+        if (parts.length !== 3) return null;
+        const payloadJson = atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'));
+        const payload = JSON.parse(payloadJson);
+        return typeof payload.exp === 'number' ? payload.exp : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+// 静默续期：用旧 token 换新 token（裸 fetch，不递归调用 authenticatedFetch）
+// 成功返回 true 并更新 localStorage；失败返回 false（不跳登录，由调用方决定）
+function _silentRefresh() {
+    const oldToken = localStorage.getItem('access_token');
+    if (!oldToken) return Promise.resolve(false);
+    return fetch(`${API_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${oldToken}` }
+    }).then(response => {
+        if (!response.ok) return false;
+        return response.json().then(data => {
+            if (data && data.access_token) {
+                localStorage.setItem('access_token', data.access_token);
+                localStorage.setItem('token_type', data.token_type || 'bearer');
+                return true;
+            }
+            return false;
+        });
+    }).catch(() => false);
+}
+
+// 带认证的fetch请求（含滑动续期：token 剩余不足 5 分钟时自动静默刷新）
 function authenticatedFetch(url, options = {}) {
     // 添加认证头
     const headers = options.headers || {};
@@ -314,6 +349,36 @@ function authenticatedFetch(url, options = {}) {
     }
     
     options.headers = headers;
+
+    // 滑动续期：token 剩余有效期 < 5 分钟时，先静默刷新再发请求
+    const exp = _decodeJwtExp(localStorage.getItem('access_token'));
+    if (exp !== null) {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const remainSec = exp - nowSec;
+        if (remainSec < 300 && remainSec > -3600) {
+            return _silentRefresh().then(refreshed => {
+                if (refreshed) {
+                    // 刷新成功，用新 token 重发请求
+                    headers['Authorization'] = getAuthToken();
+                    return fetch(url, options).then(response => {
+                        if (response.status === 401) {
+                            logout();
+                            throw new Error('Authentication failed');
+                        }
+                        return response;
+                    });
+                }
+                // 刷新失败但 token 还没彻底失效，尝试原请求
+                return fetch(url, options).then(response => {
+                    if (response.status === 401) {
+                        logout();
+                        throw new Error('Authentication failed');
+                    }
+                    return response;
+                });
+            });
+        }
+    }
     
     // 添加错误处理，捕获401错误并重定向到登录页面
     return fetch(url, options).then(response => {

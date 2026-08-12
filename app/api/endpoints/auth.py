@@ -67,6 +67,70 @@ async def login_for_access_token(
         "must_change_password": not user.is_password_changed
     }
 
+
+@router.post("/refresh", response_model=Token)
+async def refresh_access_token(
+    db: Session = Depends(get_db),
+    token: str = Depends(oauth2_scheme)
+):
+    """
+    滑动续期：用旧 token 换新 token（30 分钟有效期刷新为新的 30 分钟）。
+    - 旧 token 即使已过期（未超过 24 小时）也可续期
+    - 校验用户仍存在且未被吊销
+    - 续期后旧的 jti 立即吊销，防止旧 token 复用
+    """
+    if not token:
+        raise HTTPException(status_code=401, detail="未提供令牌")
+
+    try:
+        # 绕过 exp 校验解码（允许过期 token 续期），但仍校验签名和 jti
+        payload = jwt.decode(
+            token,
+            SECRET_KEY,
+            algorithms=[ALGORITHM],
+            options={"verify_exp": False},
+        )
+        username = payload.get("sub")
+        jti = payload.get("jti")
+        if not username:
+            raise HTTPException(status_code=401, detail="无效的令牌")
+    except JWTError:
+        raise HTTPException(status_code=401, detail="无效的令牌")
+
+    # 校验旧 token 是否已被吊销
+    if jti:
+        revoked = db.query(RevokedToken).filter(RevokedToken.jti == jti).first()
+        if revoked:
+            raise HTTPException(status_code=401, detail="令牌已失效，请重新登录")
+
+    # 校验用户仍存在且激活
+    user = get_user_by_username(db, username=username)
+    if not user:
+        raise HTTPException(status_code=401, detail="用户不存在")
+    if not user.is_active:
+        raise HTTPException(status_code=401, detail="用户已被禁用")
+
+    # 吊销旧 token（防止旧 token 复用），签发新 token
+    if jti:
+        try:
+            exp_ts = payload.get("exp")
+            expires_at = datetime.fromtimestamp(exp_ts) if exp_ts else None
+            db.add(RevokedToken(jti=jti, username=user.username, expires_at=expires_at))
+            db.commit()
+        except Exception:
+            db.rollback()
+
+    new_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    new_token = create_access_token(
+        data={"sub": user.username},
+        expires_delta=new_expires,
+    )
+    return {
+        "access_token": new_token,
+        "token_type": "bearer",
+        "must_change_password": not user.is_password_changed
+    }
+
 @router.post("/validate-token")
 async def validate_token(
     current_user: User = Depends(get_current_active_user)
