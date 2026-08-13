@@ -314,7 +314,7 @@ function _decodeJwtExp(token) {
 }
 
 // 静默续期：用旧 token 换新 token（裸 fetch，不递归调用 authenticatedFetch）
-// 成功返回 true 并更新 localStorage；失败返回 false（不跳登录，由调用方决定）
+// 成功返回 true 并更新 localStorage + cookie；失败返回 false（不跳登录，由调用方决定）
 function _silentRefresh() {
     const oldToken = localStorage.getItem('access_token');
     if (!oldToken) return Promise.resolve(false);
@@ -327,6 +327,11 @@ function _silentRefresh() {
             if (data && data.access_token) {
                 localStorage.setItem('access_token', data.access_token);
                 localStorage.setItem('token_type', data.token_type || 'bearer');
+                // 同步更新 cookie（刷新/跳转 / 时后端靠 cookie 校验）
+                const tokenExpiry = new Date();
+                tokenExpiry.setTime(tokenExpiry.getTime() + 30 * 60 * 1000);
+                document.cookie = `access_token=${data.access_token}; expires=${tokenExpiry.toUTCString()}; path=/; SameSite=Lax`;
+                document.cookie = `token_type=${data.token_type || 'bearer'}; expires=${tokenExpiry.toUTCString()}; path=/; SameSite=Lax`;
                 return true;
             }
             return false;
