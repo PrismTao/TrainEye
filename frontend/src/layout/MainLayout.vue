@@ -14,19 +14,21 @@ const activeMenu = computed(() => {
   return path
 })
 
-const menus = [
-  { path: '/', title: '首页', icon: 'HomeFilled' },
-  { path: '/datasets', title: '数据集', icon: 'FolderOpened' },
-  { path: '/models', title: '模型管理', icon: 'Cpu' },
-  { path: '/training', title: '训练任务', icon: 'VideoPlay' },
-  { path: '/detection', title: '检测', icon: 'Search' },
-  { path: '/compare', title: '对比', icon: 'Switch' },
-  { path: '/annotation', title: '在线标注', icon: 'EditPen' },
-  { path: '/settings', title: '设置', icon: 'Setting' },
-  { path: '/users', title: '用户管理', icon: 'User', adminOnly: true },
-]
+/** 菜单从 router 配置生成(meta.menu=true 的路由显示在侧边栏) */
+const menus = computed(() => {
+  const layoutRoute = router.options.routes.find((r) => r.path === '/')
+  const children = layoutRoute?.children ?? []
+  return children
+    .filter((r) => r.meta?.menu)
+    .map((r) => ({
+      path: `/${r.path}`,
+      title: String(r.meta?.title ?? r.path),
+      icon: String(r.meta?.icon ?? 'Document'),
+      adminOnly: !!r.meta?.adminOnly,
+    }))
+})
 
-const visibleMenus = computed(() => menus.filter((m) => !m.adminOnly || auth.isAdmin))
+const visibleMenus = computed(() => menus.value.filter((m) => !m.adminOnly || auth.isAdmin))
 
 const currentTitle = computed(() => String(route.meta.title || ''))
 

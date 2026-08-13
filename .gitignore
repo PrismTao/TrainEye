@@ -32,7 +32,6 @@ app/static/augmented_datasets/*
 app/static/advanced_augmentations/*
 app/static/processed_images/*
 bak/
-models/
 
 # 数据库
 postgres_data/
@@ -53,3 +52,4 @@ sam3_config.json
 /deploy/torch-2.6.0-cp312-cp312-macosx_11_0_x86_64.whl
 /deploy/torchvision-0.21.0-cp312-cp312-macosx_11_0_x86_64.whl
 /frontend/node_modules/
+/frontend/dist/

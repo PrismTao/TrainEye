@@ -38,6 +38,7 @@ export interface ProjectStats {
   total_images: number
   completed_images: number
   in_progress: number
+  progress_percentage?: number
 }
 
 export interface CreateProjectPayload {
@@ -84,6 +85,26 @@ export async function createProjectWithUpload(
       if (onProgress && e.total) onProgress(Math.round((e.loaded / e.total) * 100))
     },
   })
+  return res.data
+}
+
+/** 从已有图片(数据集/服务器目录)创建项目 */
+export async function createProjectFromExisting(
+  payload: {
+    name: string
+    description?: string
+    project_type: string
+    classes: string[]
+    class_keypoints?: unknown
+    dataset_id?: string
+    image_directory?: string
+    import_original_annotations?: boolean
+  },
+): Promise<AnnotationProject & { import_result?: Record<string, unknown> }> {
+  const res = await http.post<AnnotationProject & { import_result?: Record<string, unknown> }>(
+    payload.image_directory ? '/annotation/projects/from-directory' : '/annotation/projects/',
+    payload,
+  )
   return res.data
 }
 
@@ -146,7 +167,9 @@ export async function exportProject(
   projectId: string,
   payload: Record<string, unknown>,
 ): Promise<{ message?: string }> {
-  const res = await http.post<{ message?: string }>(`/annotation/projects/${projectId}/export`, payload)
+  const res = await http.post<{ message?: string }>(`/annotation/projects/${projectId}/export`, payload, {
+    responseType: 'json',
+  })
   return res.data
 }
 
@@ -156,14 +179,62 @@ export async function markAllCompleted(projectId: string): Promise<{ message?: s
   return res.data
 }
 
-/** 合并项目 */
-export async function mergeProjects(
-  targetId: string,
-  sourceIds: string[],
+/** 导出为数据集 */
+export async function exportToDataset(
+  projectId: string,
+  payload: { dataset_name: string; dataset_description?: string },
+): Promise<{ message?: string; dataset_id?: string }> {
+  const formData = new FormData()
+  formData.append('dataset_name', payload.dataset_name)
+  formData.append('dataset_description', payload.dataset_description ?? '')
+  const res = await http.post<{ message?: string; dataset_id?: string }>(
+    `/annotation/projects/${projectId}/export-to-dataset`,
+    formData,
+    { headers: { 'Content-Type': 'multipart/form-data' } },
+  )
+  return res.data
+}
+
+/** 扩充数据(上传 ZIP) */
+export async function expandProjectData(
+  projectId: string,
+  zipFile: File,
+  importOriginalAnnotations: boolean,
+  onProgress?: (percent: number) => void,
 ): Promise<{ message?: string }> {
-  const res = await http.post<{ message?: string }>('/annotation/merge-projects', {
-    target_project_id: targetId,
-    source_project_ids: sourceIds,
+  const formData = new FormData()
+  formData.append('zip_file', zipFile)
+  formData.append('import_original_annotations', String(importOriginalAnnotations))
+  const res = await http.post<{ message?: string }>(`/annotation/projects/${projectId}/expand-data`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    onUploadProgress: (e) => {
+      if (onProgress && e.total) onProgress(Math.round((e.loaded / e.total) * 100))
+    },
   })
+  return res.data
+}
+
+/** 合并项目(与原版契约一致) */
+export async function mergeProjects(
+  payload: {
+    target_project_name: string
+    source_project_ids: string[]
+    delete_source_projects?: boolean
+    duplicate_handling?: 'rename' | 'overwrite' | 'skip'
+  },
+): Promise<{
+  message?: string
+  new_project_name?: string
+  merged_projects_count?: number
+  total_images_count?: number
+  conflicts?: unknown[]
+}> {
+  const res = await http.post<{
+    message?: string
+    new_project_name?: string
+    merged_projects_count?: number
+    total_images_count?: number
+    conflicts?: unknown[]
+  }>('/annotation/merge-projects', payload)
   return res.data
 }
