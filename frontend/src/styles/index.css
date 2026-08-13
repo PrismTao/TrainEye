@@ -1,0 +1,41 @@
+:root {
+  --app-primary: #409eff;
+  --app-bg: #f0f2f5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  font-family:
+    'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  background-color: var(--app-bg);
+}
+
+/* 页面通用头部样式(与 models 页保持一致的风格) */
+.page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 18px;
+  color: #303133;
+}
+
+.page-subtitle {
+  margin: 4px 0 0;
+  color: #909399;
+  font-size: 13px;
+}
+
+.header-actions {
+  display: flex;
+  gap: 8px;
+}

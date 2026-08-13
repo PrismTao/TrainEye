@@ -52,3 +52,4 @@ Thumbs.db
 sam3_config.json
 /deploy/torch-2.6.0-cp312-cp312-macosx_11_0_x86_64.whl
 /deploy/torchvision-0.21.0-cp312-cp312-macosx_11_0_x86_64.whl
+/frontend/node_modules/
