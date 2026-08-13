@@ -75,7 +75,7 @@ async def _run_single_detection(
     db = SessionLocal()
     try:
         result = await detection_service.create_detection_task(
-            db=db, model_id=model_id, file=file, parameters=parameters
+            db=db, model_id=model_id, files=[file], parameters=parameters
         )
         result_data = detection_service.get_detection_result(db, result.id)
         execution_time = result_data.get("inference_time_ms", 0)
