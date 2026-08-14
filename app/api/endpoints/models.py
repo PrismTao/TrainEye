@@ -92,7 +92,7 @@ def read_model(
 @router.delete("/{model_id}")
 def delete_model(
     model_id: str,
-    delete_file: bool = Body(True),
+    delete_file: bool = Body(True, embed=True),
     db: Session = Depends(get_db)
 ):
     """

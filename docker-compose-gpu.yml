@@ -2,24 +2,32 @@ version: '3'
 
 services:
   db:
-    image: postgres:13
+    image: postgres:15-alpine
+    container_name: yolov8_db
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: yolov8_platform
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
     restart: always
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
   
   web:
-    build:
-      context: .
-      dockerfile: Dockerfile.gpu
+    image: traineye-gpu:1.1
     ports:
-      - "8000:8000"
+      - "9000:9000"
       - "6006:6006"
     depends_on:
       - db
+    env_file:
+      - .env
     environment:
       - POSTGRES_SERVER=db
       - POSTGRES_USER=postgres

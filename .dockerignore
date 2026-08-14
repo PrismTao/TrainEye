@@ -38,3 +38,24 @@ venv/
 ENV/
 .idea/
 .vscode/
+
+# 排除应用运行时产生的数据目录（训练产物/数据集/上传文件等，避免打进镜像导致体积膨胀）
+# 训练输出与产物
+app/static/models/
+# 数据集与标注
+app/static/datasets/
+app/static/annotations/
+app/static/augmented_datasets/
+app/static/advanced_augmentations/
+app/static/temp/
+# 上传与处理产物
+app/static/uploads/
+app/static/processed_images/
+app/static/processed_videos/
+app/static/video_frames/
+app/static/video_datasets/
+app/static/results/
+# 导出产物
+export/
+# 导入临时区
+datasets_import/
