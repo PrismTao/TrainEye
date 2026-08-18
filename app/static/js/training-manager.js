@@ -167,15 +167,40 @@ class TrainingManager {
                     return;
                 }
 
-                tasks.forEach(task => {
+                // 折叠状态保留（跨自动刷新）
+                if (!this.collapsedTasks) this.collapsedTasks = new Set();
+
+                // 构建父子映射（迭代树）
+                const taskMap = new Map();
+                tasks.forEach(t => taskMap.set(t.id, t));
+                const childrenMap = new Map(); // parent_task_id -> [子任务]
+                tasks.forEach(t => {
+                    if (t.parent_task_id) {
+                        if (!childrenMap.has(t.parent_task_id)) childrenMap.set(t.parent_task_id, []);
+                        childrenMap.get(t.parent_task_id).push(t);
+                    }
+                });
+
+                // 递归渲染任务行（深度缩进树）
+                const renderTree = (task, depth) => {
+                    const children = childrenMap.get(task.id) || [];
                     const row = document.createElement('tr');
                     row.classList.add('text-center');
+                    if (depth > 0) row.classList.add('child-row');
+                    row.dataset.parentId = task.parent_task_id || '';
+                    row.dataset.taskId = task.id;
                     // 获取任务类型显示文本
                     const taskType = task.parameters && task.parameters.task_type ? task.parameters.task_type : 'detect';
                     const taskTypeText = this.getTaskTypeText(taskType);
 
+                    const isCollapsed = this.collapsedTasks.has(task.id);
+                    // 折叠按钮：有子任务才显示
+                    const toggleHtml = children.length > 0
+                        ? `<span class="tree-toggle" data-task-id="${task.id}" style="cursor:pointer;margin-right:6px;display:inline-block;width:16px;">${isCollapsed ? '▶' : '▼'}</span>`
+                        : '<span style="display:inline-block;width:16px;margin-right:6px;"></span>';
+
                     row.innerHTML = `
-                        <td>${task.name}</td>
+                        <td style="padding-left:${depth * 24 + 16}px;text-align:left;white-space:nowrap;">${toggleHtml}${task.name}</td>
                         <td>${task.start_time ? new Date(task.start_time).toLocaleString() : '-'}</td>
                         <td>${task.end_time ? new Date(task.end_time).toLocaleString() : '-'}</td>
                         <td>${taskTypeText}</td>
@@ -195,6 +220,51 @@ class TrainingManager {
                         </td>
                     `;
                     tableBody.appendChild(row);
+
+                    // 递归渲染子任务：若当前任务被折叠则隐藏整个子树
+                    if (isCollapsed) {
+                        setSubtreeHidden(task.id);
+                    } else {
+                        children.forEach(child => renderTree(child, depth + 1));
+                    }
+                };
+
+                // 标记某任务的整个子树为隐藏（折叠时）
+                const setSubtreeHidden = (parentId) => {
+                    const childRows = tableBody.querySelectorAll(`tr[data-parent-id="${parentId}"]`);
+                    childRows.forEach(r => {
+                        r.style.display = 'none';
+                        setSubtreeHidden(r.dataset.taskId);
+                    });
+                };
+
+                // 渲染根任务（无父任务，或父任务不在列表中）
+                const rootTasks = tasks.filter(t => !t.parent_task_id || !taskMap.has(t.parent_task_id));
+                rootTasks.forEach(task => renderTree(task, 0));
+
+                // 折叠/展开切换（递归隐藏/显示整个子树 + 记录状态）
+                const setSubtreeVisibility = (parentId, visible) => {
+                    const childRows = tableBody.querySelectorAll(`tr[data-parent-id="${parentId}"]`);
+                    childRows.forEach(r => {
+                        r.style.display = visible ? '' : 'none';
+                        setSubtreeVisibility(r.dataset.taskId, visible);
+                    });
+                };
+                tableBody.querySelectorAll('.tree-toggle').forEach(toggle => {
+                    toggle.addEventListener('click', (e) => {
+                        e.stopPropagation();
+                        const taskId = toggle.dataset.taskId;
+                        const isCollapsed = toggle.textContent === '▶';
+                        if (isCollapsed) {
+                            // 展开：移除折叠状态
+                            if (this.collapsedTasks.has(taskId)) this.collapsedTasks.delete(taskId);
+                        } else {
+                            // 折叠：记录状态
+                            this.collapsedTasks.add(taskId);
+                        }
+                        setSubtreeVisibility(taskId, isCollapsed);
+                        toggle.textContent = isCollapsed ? '▼' : '▶';
+                    });
                 });
 
                 // 绑定按钮事件
@@ -314,12 +384,17 @@ class TrainingManager {
 
     // 绑定训练页面事件
     bindTrainingEvents() {
-        // 启动自动刷新
-        this.startTrainingTasksAutoRefresh();
+        // 不再自动刷新（改为手动"任务刷新"按钮）
         
         const addButton = document.getElementById('add-training-btn');
         if (addButton) {
             addButton.addEventListener('click', () => this.showAddTrainingModal());
+        }
+
+        // 手动刷新训练任务列表按钮
+        const refreshBtn = document.getElementById('refresh-training-btn');
+        if (refreshBtn) {
+            refreshBtn.addEventListener('click', () => this.loadTrainingTasks());
         }
 
         // 绑定重启TensorBoard按钮事件
@@ -2046,7 +2121,8 @@ class TrainingManager {
                                 </tr>
                                 <tr>
                                     <th>状态</th>
-                                    <td><span class="badge ${this.getStatusBadgeClass(task.status)}">${this.getStatusText(task.status)}</span></td>
+                                    <td><span class="badge ${this.getStatusBadgeClass(task.status)}" id="detail-status-badge">${this.getStatusText(task.status)}</span>
+                                        <span id="training-progress" style="margin-left:10px;color:#6b7280;"></span></td>
                                 </tr>
                                 <tr>
                                     <th>数据集</th>
@@ -2099,6 +2175,9 @@ class TrainingManager {
                 // 显示详情
                 detailsContainer.innerHTML = detailsHtml;
 
+                // 加载训练进度（已执行轮数 / 总轮数）
+                this._updateTrainingProgress(taskId);
+
                 // 如果训练正在进行，每5秒刷新一次状态
                 if (task.status === 'training' || task.status === 'running' ||
                     task.status === 'pending' || task.status === 'downloading_model') {
@@ -2112,6 +2191,9 @@ class TrainingManager {
                                     statusCell.className = `badge ${this.getStatusBadgeClass(updatedTask.status)}`;
                                     statusCell.textContent = this.getStatusText(updatedTask.status);
                                 }
+
+                                // 更新训练进度（已执行轮数）
+                                this._updateTrainingProgress(taskId);
 
                                 // 更新结束时间
                                 if (updatedTask.end_time) {
@@ -2152,6 +2234,28 @@ class TrainingManager {
             .catch(error => {
                 console.error('Error fetching training details:', error);
                 detailsContainer.innerHTML = `<div class="alert alert-danger">获取训练详情失败: ${error.message}</div>`;
+            });
+    }
+
+    // 更新训练进度显示（已执行轮数 / 目标轮数）
+    // 轮数来源：/metrics 返回的 epochs 数组长度（results.csv 逐行 append，训练中即已完成轮数）
+    _updateTrainingProgress(taskId) {
+        const progressSpan = document.getElementById('training-progress');
+        if (!progressSpan) return;
+        authenticatedFetch(`${API_URL}/training/${taskId}/metrics`)
+            .then(response => response.json())
+            .then(data => {
+                if (!data || !data.available || !data.epochs || data.epochs.length === 0) {
+                    progressSpan.textContent = '';
+                    return;
+                }
+                const done = data.epochs.length;
+                // 目标轮数从任务参数取（若拿不到则不显示目标）
+                const taskInfo = document.getElementById('detail-status-badge');
+                progressSpan.textContent = `（已执行 ${done} 轮）`;
+            })
+            .catch(() => {
+                progressSpan.textContent = '';
             });
     }
 

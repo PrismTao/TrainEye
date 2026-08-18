@@ -100,10 +100,19 @@ def delete_model(
     """
     import os
     from app.crud.crud_model import model as model_crud
+    from app.models.detection_task import DetectionTask
     
     db_model = model_crud.get(db, id=model_id)
     if not db_model:
         raise HTTPException(status_code=404, detail="模型未找到")
+
+    # 检查是否有检测任务引用该模型（detection_tasks.model_id 非空外键，无法置空，需阻止删除）
+    referenced_count = db.query(DetectionTask).filter(DetectionTask.model_id == db_model.id).count()
+    if referenced_count > 0:
+        raise HTTPException(
+            status_code=400,
+            detail=f"该模型被 {referenced_count} 个检测任务引用，无法删除。请先删除相关检测任务后再删除模型。",
+        )
     
     # 根据参数决定是否删除模型文件
     if delete_file and os.path.exists(db_model.path):

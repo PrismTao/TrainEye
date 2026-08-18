@@ -702,8 +702,16 @@ def create_training_task(
         parameters=parameters,
         hardware_config=processed_hardware_config
     )
+    task = training_task.create(db, obj_in=task_in)
 
-    return training_task.create(db, obj_in=task_in)
+    # 创建时间写入 start_time（用于列表按创建时间倒序排序）；
+    # 启动训练时 start_training 会将其更新为真实启动时间
+    if task and not getattr(task, 'start_time', None):
+        task.start_time = datetime.now()
+        db.commit()
+        db.refresh(task)
+
+    return task
 
 def get_training_task(db: Session, task_id: str) -> TrainingTask:
     """
@@ -726,9 +734,9 @@ def get_training_task(db: Session, task_id: str) -> TrainingTask:
 
 def get_training_tasks(db: Session, skip: int = 0, limit: int = 100) -> List[TrainingTask]:
     """
-    获取所有训练任务
+    获取所有训练任务（按 start_time 创建时间倒序）
     """
-    return training_task.get_multi(db, skip=skip, limit=limit)
+    return db.query(TrainingTask).order_by(TrainingTask.start_time.desc()).offset(skip).limit(limit).all()
 
 def delete_training_task(db: Session, task_id: str) -> TrainingTask:
     """
@@ -1956,6 +1964,12 @@ def iterate_training(db: Session, task_id: str, new_params: Dict[str, Any], owne
         base_weights=str(best_pt),
     )
     child = training_task.create(db, obj_in=child_in)
+
+    # 迭代子任务创建时间写入 start_time（用于列表倒序；启动时 start_training 更新为真实启动时间）
+    if not getattr(child, 'start_time', None):
+        child.start_time = datetime.now()
+        db.commit()
+        db.refresh(child)
 
     # ===== 迭代训练调试日志 =====
     print(f"\n[ITERATE-DEBUG] ========================", flush=True)

@@ -1796,9 +1796,21 @@ class DatasetManager {
 
     // 显示数据集分割模态框
     showSplitDatasetModal(datasetId) {
-        const modalTitle = document.querySelector('.modal-title');
-        const modalBody = document.querySelector('.modal-body');
+        const modalElement = document.getElementById('mainModal');
+        if (!modalElement) {
+            console.error('Modal element not found');
+            return;
+        }
+        const bsModal = bootstrap.Modal.getInstance(modalElement) || new bootstrap.Modal(modalElement);
+
+        const modalTitle = modalElement.querySelector('.modal-title');
+        const modalBody = modalElement.querySelector('.modal-body');
         const modalSubmit = document.getElementById('modalSubmit');
+
+        if (!modalTitle || !modalBody || !modalSubmit) {
+            console.error('Modal elements not found:', { modalTitle, modalBody, modalSubmit });
+            return;
+        }
 
         modalTitle.textContent = '分割数据集';
 
@@ -1806,8 +1818,12 @@ class DatasetManager {
         const template = document.getElementById('split-dataset-template');
         modalBody.innerHTML = template.innerHTML;
 
+        // 重置提交按钮
+        modalSubmit.disabled = false;
+        modalSubmit.textContent = '确定';
+
         // 显示模态框
-        modal.show();
+        bsModal.show();
 
         // 绑定比例调整事件
         this.bindRatioSliders('split-train-ratio', 'split-val-ratio', 'split-test-ratio');
@@ -1865,7 +1881,9 @@ class DatasetManager {
                 modalSubmit.textContent = '确定';
             }
             // 关闭模态框
-            modal.hide();
+            const mainModalEl = document.getElementById('mainModal');
+            const mainModal = bootstrap.Modal.getInstance(mainModalEl) || new bootstrap.Modal(mainModalEl);
+            mainModal.hide();
             // 重新加载数据集列表
             this.loadDatasets();
             // 显示成功消息
