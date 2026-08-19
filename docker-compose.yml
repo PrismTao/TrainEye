@@ -18,6 +18,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    networks:
+      - yolov8_network
 
   web:
     image: traineye:1.1
@@ -31,7 +33,7 @@ services:
     env_file:
       - .env
     environment:
-      - POSTGRES_SERVER=192.168.8.76
+      - POSTGRES_SERVER=db
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres
       - POSTGRES_DB=yolov8_platform
@@ -39,6 +41,12 @@ services:
       - ./app/static:/app/app/static
       - ./logs:/app/logs
     restart: always
+    networks:
+      - yolov8_network
 
 volumes:
   postgres_data:
+
+networks:
+  yolov8_network:
+    driver: bridge

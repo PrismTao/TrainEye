@@ -68,6 +68,16 @@ body {
     height: 3rem;
 }
 
+/* 图标旋转动画（bi-* 静态图标配合 .rotating-icon 实现旋转） */
+@keyframes icon-spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+.rotating-icon {
+    display: inline-block;
+    animation: icon-spin 1s linear infinite;
+}
+
 /* 禁用区域样式 */
 .disabled-area {
     opacity: 0.6;

@@ -159,18 +159,33 @@ class ExportModelsManager {
     }
 
     // 下载模型
-    downloadModel(taskId, modelType) {
+    async downloadModel(taskId, modelType) {
         const modelName = modelType === 'best' ? 'best.pt' : 'last.pt';
         const downloadUrl = `${API_URL}/training/${taskId}/download-model/${modelType}`;
-        
-        // 创建一个隐藏的a标签用于下载
-        const a = document.createElement('a');
-        a.href = downloadUrl;
-        a.download = `${modelName}`;
-        a.style.display = 'none';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
+
+        try {
+            // 走 authenticatedFetch 带 token，下载完成后用 blob 触发保存
+            const response = await authenticatedFetch(downloadUrl);
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}));
+                throw new Error(data.detail || '下载失败');
+            }
+
+            const blob = await response.blob();
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${modelName}`;
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(url);
+            this.showToast(`已下载 ${modelName}`, 'success', 2000);
+        } catch (error) {
+            console.error(`Error downloading ${modelType} model:`, error);
+            this.showToast(`下载失败: ${error.message}`, 'error', 5000);
+        }
     }
 
     // 上传模型到模型管理

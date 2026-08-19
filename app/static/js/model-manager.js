@@ -125,11 +125,16 @@ class ModelManager {
 
                 document.querySelectorAll('.download-model-onnx').forEach(button => {
                     button.addEventListener('click', async (e) => {
-                        const modelId = e.currentTarget.getAttribute('data-id');
+                        const btn = e.currentTarget;
+                        const modelId = btn.getAttribute('data-id');
                         const downloadUrl = `${API_URL}/models/${modelId}/download/onnx`;
 
-                        e.currentTarget.innerHTML = '<i class="bi bi-arrow-clockwise spinner-border spinner-border-sm"></i> 转换中...';
-                        e.currentTarget.disabled = true;
+                        // 在 await 之前先保存原始 innerHTML，finally 恢复用
+                        // 注意：e.currentTarget 在 await 之后会被置为 null（事件规范），
+                        // 必须用闭包内同步捕获的 btn 引用
+                        const originalHtml = btn.innerHTML;
+                        btn.innerHTML = '<i class="bi bi-arrow-clockwise rotating-icon"></i> 转换中';
+                        btn.disabled = true;
 
                         try {
                             const response = await authenticatedFetch(downloadUrl);
@@ -158,8 +163,9 @@ class ModelManager {
                             console.error('Error:', error);
                             showAlert('ONNX转换失败：' + error.message, 'danger');
                         } finally {
-                            e.currentTarget.innerHTML = '<i class="bi bi-exchange"></i> ONNX';
-                            e.currentTarget.disabled = false;
+                            // 用闭包内捕获的 btn 引用，避免 e.currentTarget 为 null
+                            btn.innerHTML = originalHtml;
+                            btn.disabled = false;
                         }
                     });
                 });

@@ -38,13 +38,17 @@
 - **全流程覆盖**：在线标注 -> 数据集管理 -> 模型训练 -> 推理测试 -> 模型剪枝/导出/分析
 - **AI 辅助标注**：SAM3 分割（点选/框选/文本提示）+ 现有模型自动标注
 - **多算力后端**：NVIDIA GPU（CUDA 12.6）、华为昇腾 NPU（torch_npu）、CPU
+- **迭代训练**：基于已完成训练一键迭代，加载父任务 best.pt 作为起点重训，参数可自由调整，形成多轮迭代链
+- **训练指标可视化**：训练过程中实时查看 mAP/Loss/precision/recall 曲线、训练产物图（results.png/混淆矩阵/验证集预测图），不再依赖 TensorBoard
+- **多代对比**：全屏总页面叠加展示多轮迭代的 mAP/Loss 曲线，附轮次列表（耗时/性价比），点击进入单轮详情
+- **训练解读**：自动分析 Loss 下降幅度、mAP 提升幅度、收敛趋势，给出优化建议；指标含义悬浮提示
 - **实时监控**：TensorBoard 训练可视化 + 系统资源监控（GPU/CPU/内存/进程）
 - **流媒体推理**：RTSP/RTMP/HTTP/摄像头实时检测，含报警区域、轨迹追踪、轨迹预测
 - **算法插件化**：算法注册表抽象层（`AlgorithmBase` + `AlgorithmRegistry`），追踪/计数算法在推理界面可选可扩展
 - **模型缓存**：LRU 缓存管理器，模型只加载一次，GPU 内存自动释放，SSE 流式检测零重复加载
 - **高级数据增强**：CutMix / MixUp / Mosaic 集成到数据集增强管线，支持标签自动合并
 - **模型分析**：参数量 / FLOPs / 瓶颈层 / 参数分布 / ONNX 压缩
-- **多用户支持**：JWT 认证 + RBAC 角色控制 + 操作审计日志
+- **多用户支持**：JWT 认证（含滑动续期）+ RBAC 角色控制 + 操作审计日志
 - **跨平台部署**：Windows、Linux、Docker（CPU/GPU 镜像）
 
 ---
@@ -106,20 +110,28 @@ dataset/
 | 模型剪枝 | 支持非结构化剪枝（L1/随机/幅度）与结构化剪枝（依赖 torch-pruning）|
 | 模型导出 | 导出为 ONNX 格式，集成 onnxslim 自动压缩，返回压缩率 |
 | 模型分析 | 参数量、FLOPs（thop）、瓶颈层 Top-3、参数分布、内存预估 |
-| 引用保护 | 删除模型前校验是否被训练任务引用 |
+| 引用保护 | 删除模型前校验是否被训练任务/检测任务引用，被引用则禁止删除并提示 |
 
 ### 4. 训练管理
 
-基于 Ultralytics 的 YOLO 模型训练任务管理。
+基于 Ultralytics 的 YOLO 模型训练任务管理，支持多轮迭代训练与训练过程可视化。
 
 | 能力 | 说明 |
 |---|---|
 | 训练配置 | 选择数据集、预训练模型，配置批次大小、学习率、训练轮数、图像尺寸 |
 | 硬件资源 | GPU 多卡选择、自动 GPU 分配、GPU 显存限制、矩形训练模式 |
 | 算力后端 | NVIDIA GPU（CUDA）、华为昇腾 NPU（torch_npu）、CPU |
+| 迭代训练 | 已完成任务点击「迭代训练」，加载父任务 best.pt 重训（非 resume，参数可自由调整），子任务通过 `parent_task_id` 形成迭代链 |
+| 指标可视化 | 单轮训练实时查看 mAP50/mAP50-95/precision/recall/box_loss/cls_loss/dfl_loss 曲线（Chart.js 渲染，5 秒自动刷新）|
+| 训练产物图 | 查看 results.png、confusion_matrix.png、val_batch 预测样例图（图片直接加载，无需额外认证）|
+| 多代对比 | 总页面叠加多轮迭代的 mAP/Loss 曲线，轮次列表含训练耗时/单轮耗时，点击轮次进入单轮详情 |
+| 迭代谱系 | 各代 mAP 柱状图 + 参数差异表 + 最优轮次绿色高亮 |
+| 训练解读 | 自动分析 Loss 下降/mAP 提升幅度与收敛趋势，给出优化建议；指标含义悬浮提示 |
+| 并发控制 | 全局同一时间仅允许一个训练任务运行，启动时给出明确提示（含运行中任务名/开始时间）|
+| 训练进度 | 详情页状态旁实时显示「已执行 X 轮」|
+| 列表展示 | 按创建时间倒序，迭代链以缩进树形式展示（可折叠），支持手动刷新 |
 | 训练监控 | TensorBoard 实时可视化损失曲线与指标（端口 6006）|
-| 任务管理 | 查看、暂停、取消训练任务，支持继续训练（断点恢复）|
-| 断点恢复 | `resume_training` 补全监控线程，训练状态实时更新；日志编码统一 UTF-8 |
+| 任务管理 | 查看、停止训练任务，支持继续训练（断点恢复）；Linux 环境支持暂停/恢复训练进程（SIGSTOP/SIGCONT）|
 | 训练日志 | 训练日志在线查看与下载 |
 | 模型版本 | 支持 YOLOv8 / YOLO11 / YOLO26 训练（Ultralytics >= 8.3.237）|
 
@@ -183,6 +195,7 @@ dataset/
 | 权限控制 | 管理员/普通用户角色区分（RBAC）|
 | 操作审计 | 审计中间件记录用户操作行为，审计日志查询（仅管理员）|
 | 密码安全 | pbkdf2_sha256 哈希存储，首次登录强制改密 |
+| 会话续期 | JWT 令牌 30 分钟有效期，token 剩余不足 5 分钟时自动滑动续期（`/auth/refresh`），持续操作不掉线 |
 | 默认账号 | admin / admin@123（首次登录后请修改密码）|
 
 ### 10. 设置
@@ -229,7 +242,7 @@ dataset/
                                                │ SQLAlchemy 2.0
 ┌──────────────────────────────────────────────┼───────────┐
 │                    数据存储                    │           │
-│  PostgreSQL (10 表) · 文件系统 (datasets/models/ │           │
+│  PostgreSQL (9 表) · 文件系统 (datasets/models/ │           │
 │  uploads/results/logs)                         │           │
 └───────────────────────────────────────────────────────────┘
 ```
@@ -254,11 +267,28 @@ dataset/
 - **异步任务处理**：训练与检测为长时间任务，通过 `process_monitor` 后台线程追踪进程状态，前端 `polling_manager.js` 轮询更新
 - **TensorBoard 集成**：`tensorboard_service.py` 以子进程方式启动 TensorBoard（端口 6006），通过反向代理嵌入前端 iframe
 - **多算力抽象**：`training_service.py` 根据设备类型选择 CUDA / NPU / CPU 后端，`ascend_service.py` 封装昇腾 NPU 交互
-- **安全认证**：JWT 令牌（`python-jose`）+ pbkdf2_sha256 密码哈希（`passlib`），全局认证依赖注入（15 个路由强制认证），`audit_middleware.py` 记录操作审计
+- **迭代训练**：`iterate_training` 基于父任务 best.pt 创建子任务重训（`base_weights` 列注入起始权重），`get_lineage` 构建线性迭代链，`/compare` 接口返回各代完整指标数组供多代曲线叠加
+- **指标解析**：`get_training_metrics` 以表头驱动解析 results.csv，自动识别分割任务（`(M)` 列优先）与检测任务（`(B)` 列）；`get_training_artifact_path` 白名单 + 路径穿越防护提供产物图访问
+- **安全认证**：JWT 令牌（`python-jose`）+ pbkdf2_sha256 密码哈希（`passlib`），全局认证依赖注入（19 个路由强制认证），`audit_middleware.py` 记录操作审计；`/auth/refresh` 实现 token 滑动续期（允许过期 token 在 24 小时内续期，续期后吊销旧 token 防复用）
 - **模型缓存管理**：`model_cache.py` LRU 缓存（最多 3 个模型），线程安全，淘汰时自动释放 GPU 内存（`del model` + `torch.cuda.empty_cache()`），11 处只读推理路径统一走缓存
 - **SSE 流式检测**：`detection.py` 的 `/stream-detect` 端点使用 Server-Sent Events，模型从缓存加载只一次，直接内存编码 base64 返回，零临时文件
 - **算法注册表**：`algorithm_registry.py` 提供 `AlgorithmBase` 抽象基类 + `AlgorithmRegistry` 单例，追踪/计数算法注册后可在推理界面选择，支持 `**kwargs` 传算法特定参数
 - **PyTorch 兼容补丁**：`patches/torch_load_patch.py` 强制 `weights_only=False` 加载模型，兼容不同 torch 版本的 safe globals 差异
+
+### 迭代训练与指标 API
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/training/{id}/metrics` | 训练指标时间序列（mAP/Loss/precision/recall，表头驱动解析）|
+| `GET /api/training/{id}/artifact/{name}` | 训练产物文件（results.png/混淆矩阵/val_batch 预测图，白名单+防穿越）|
+| `POST /api/training/{id}/iterate` | 创建并启动迭代训练（基于父任务 best.pt 重训）|
+| `GET /api/training/{id}/lineage` | 迭代谱系（各代末值指标 + 参数，过滤 output_dir）|
+| `GET /api/training/{id}/compare` | 多代完整指标数组（总页面多代曲线叠加数据源）|
+| `POST /api/auth/refresh` | JWT 滑动续期（过期 24h 内可续，续期后吊销旧 token）|
+
+### 数据集目录导入
+
+`datasets_import/` 目录作为数据集导入源，导入时直接引用原始目录（不复制文件）。目录需含 `classes.txt` 与 `train/images`、`val/images`（及配套 `labels` 标注目录），可自动生成 dataset.yaml 或识别已有 yaml。
 
 ---
 
@@ -304,7 +334,7 @@ TrainEye/
 │   ├── db/                         # 数据库连接
 │   │   ├── init_db.py              #   建表与初始化（含 admin 用户）
 │   │   └── session.py              #   SQLAlchemy 引擎与会话
-│   ├── models/                     # 数据库模型（SQLAlchemy ORM，10 表）
+│   ├── models/                     # 数据库模型（SQLAlchemy ORM，9 表）
 │   │   ├── annotation.py           #   标注项目 + 图片标注
 │   │   ├── audit_log.py            #   审计日志
 │   │   ├── dataset.py              #   数据集
@@ -357,10 +387,9 @@ TrainEye/
 │   └── tensorboard/                #   TensorBoard 训练日志
 ├── datasets_import/                # 数据集导入目录（目录导入方式的数据源）
 ├── models/                         # 预训练模型（yolov8n.pt / yolo11n.pt）
-├── tools/                          # 运维脚本（25 个，密码重置/数据修复/模型注册等）
+├── tools/                          # 运维脚本（29 个，密码重置/数据修复/模型注册等）
 ├── tests/                          # 测试
 ├── .env                            # 环境变量配置
-├── config.yaml                     # 配置文件
 ├── docker-compose.yml              # Docker Compose（CPU）
 ├── docker-compose-gpu.yml          # Docker Compose（GPU）
 ├── Dockerfile                      # Docker 镜像（CPU）
@@ -384,7 +413,7 @@ TrainEye/
 |---|---|---|
 | Web 框架 | FastAPI + Uvicorn | 高性能异步 Web 框架 |
 | ORM | SQLAlchemy 2.0 | 数据库 ORM |
-| 数据库 | PostgreSQL 12+ | 关系型数据存储（10 表）|
+| 数据库 | PostgreSQL 12+ | 关系型数据存储（9 表）|
 | 数据验证 | Pydantic 2.0 + pydantic-settings | 请求/响应模式与配置管理 |
 | 认证 | python-jose (JWT) + passlib (pbkdf2_sha256) | 令牌认证与密码哈希 |
 | AI 引擎 | Ultralytics >= 8.3.237 | YOLOv8/11/26 + SAM3 |
