@@ -43,7 +43,7 @@ for directory in [
 app = FastAPI(
     title=settings.PROJECT_NAME,
     description="YOLOv8 Training and Detection Web Platform",
-    version="0.1.0",
+    version="V1",
 )
 
 app.add_middleware(AuditMiddleware)

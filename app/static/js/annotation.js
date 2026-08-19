@@ -1111,9 +1111,14 @@ class AnnotationTool {
         const clickX = (e.clientX - rect.left) * scaleX;
         const clickY = (e.clientY - rect.top) * scaleY;
         
+        // 修复：将图像坐标钳制在图像范围内，避免缩放/平移后在图像外标注
+        // （逆变换后 x/y 可能超出 [0, canvas.width/height]，历史行为是照常返回导致标注出界）
+        const imgX = (clickX - this.offsetX) / this.scale;
+        const imgY = (clickY - this.offsetY) / this.scale;
+        
         return {
-            x: (clickX - this.offsetX) / this.scale,
-            y: (clickY - this.offsetY) / this.scale,
+            x: Math.max(0, Math.min(this.canvas.width, imgX)),
+            y: Math.max(0, Math.min(this.canvas.height, imgY)),
             rawX: clickX,
             rawY: clickY
         };
@@ -2734,7 +2739,28 @@ class AnnotationTool {
             // 绘制SAM3相关的元素
             this.sam3Tool.drawSAM3Elements();
         } else if (this.currentTool === 'segment') {
-            this.segmentationTool.redraw();
+            // 修复：segment 分支不能委托给 segmentationTool.redraw()（会回调主 redraw 造成死循环）。
+            // 主 redraw 已应用缩放/平移变换并清屏，这里直接内联绘制：
+            // 1. 已有标注（与默认分支一致）
+            this.annotations.forEach((ann, index) => {
+                const isSelected = this.selectedAnnotation === ann;
+                if (ann.points) {
+                    this.drawSegmentAnnotation(ann, this.getClassColor(ann.class_id), false, index + 1, isSelected);
+                } else if (!ann.keypoints && ann.x !== undefined && ann.y !== undefined && ann.width !== undefined && ann.height !== undefined) {
+                    this.drawBox(ann, this.getClassColor(ann.class_id), false, index + 1, isSelected);
+                }
+            });
+            // 2. 关键点标注（最上层）
+            this.annotations.forEach((ann, index) => {
+                const isSelected = this.selectedAnnotation === ann;
+                if (ann.keypoints) {
+                    this.keypointsTool.drawKeypoints(ann, this.getClassColor(ann.class_id), false, index + 1, isSelected);
+                }
+            });
+            // 3. 正在绘制的分割多边形（点 + 已连接的边）
+            if (this.segmentationTool && this.segmentationTool.isDrawing && this.segmentationTool.currentPoints.length > 0) {
+                this.segmentationTool.drawCurrentSegment();
+            }
         } else if (this.currentTool === 'obb') {
             this.obbTool.redraw();
         } else if (this.currentTool === 'keypoints') {

@@ -205,24 +205,10 @@ class SegmentationTool {
     redraw() {
         if (!this.annotationTool.currentImage) return;
         
-        // 绘制所有类型的标注（包括分割标注和其他类型）
-        this.annotationTool.annotations.forEach((ann, index) => {
-            const isSelected = this.annotationTool.selectedAnnotation === ann;
-            
-            // 检查标注类型并使用相应的绘制方法
-            if (ann.points) {
-                // 实例分割标注
-                this.annotationTool.drawSegmentAnnotation(ann, this.annotationTool.getClassColor(ann.class_id), false, index + 1, isSelected);
-            } else {
-                // 普通边界框标注和其他类型（旋转框、关键点等）
-                this.annotationTool.drawBox(ann, this.annotationTool.getClassColor(ann.class_id), false, index + 1, isSelected);
-            }
-        });
-        
-        // 绘制当前正在绘制的分割区域
-        if (this.isDrawing && this.currentPoints.length > 0) {
-            this.drawCurrentSegment();
-        }
+        // 修复：必须走主工具的 redraw（清屏 + 应用缩放/平移变换 + 按工具分发绘制）。
+        // 旧实现直接在画布上叠加绘制，不应用缩放变换，导致缩放后画点出现
+        // "原始大小"的重影标注区域（主图层 + 未变换图层叠加）。
+        this.annotationTool.redraw();
     }
 
     // 绘制已完成的分割区域
