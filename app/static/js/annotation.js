@@ -29,6 +29,8 @@ class AnnotationTool {
         this.guidelineColor = 'rgba(255, 255, 255, 0.5)';
         // 新增属性：当前选中的标注框
         this.selectedAnnotation = null;
+        // 新增属性：选取模式（开启后点击=选中已有标注，不再创建新标注）
+        this.selectMode = false;
         // 新增属性：鼠标位置
         this.mouseX = 0;
         this.mouseY = 0;
@@ -195,6 +197,53 @@ class AnnotationTool {
             containerDiv.appendChild(switchDiv);
             containerDiv.appendChild(statusLabel);
             
+            // === 选取模式开关（与SAM3开关并排） ===
+            const selectLabel = document.createElement('span');
+            selectLabel.textContent = '选取:';
+            selectLabel.style.fontSize = '14px';
+            selectLabel.style.fontWeight = 'bold';
+            selectLabel.style.marginLeft = '12px';
+            
+            const selectSwitchDiv = document.createElement('div');
+            selectSwitchDiv.className = 'form-check form-switch mb-0';
+            
+            const selectSwitchInput = document.createElement('input');
+            selectSwitchInput.type = 'checkbox';
+            selectSwitchInput.className = 'form-check-input';
+            selectSwitchInput.id = 'select-mode-toggle';
+            selectSwitchInput.role = 'switch';
+            selectSwitchInput.title = '开启后点击标注=选中（可拖动/删除），关闭后点击=创建新标注';
+            
+            selectSwitchDiv.appendChild(selectSwitchInput);
+            
+            const selectStatusLabel = document.createElement('span');
+            selectStatusLabel.id = 'select-mode-label';
+            selectStatusLabel.textContent = '关闭';
+            selectStatusLabel.style.fontSize = '12px';
+            selectStatusLabel.style.color = '#6c757d';
+            
+            containerDiv.appendChild(selectLabel);
+            containerDiv.appendChild(selectSwitchDiv);
+            containerDiv.appendChild(selectStatusLabel);
+            
+            // 选取模式开关事件
+            selectSwitchInput.addEventListener('change', (event) => {
+                this.selectMode = event.target.checked;
+                if (this.selectMode) {
+                    selectStatusLabel.textContent = '开启';
+                    selectStatusLabel.style.color = '#28a745';
+                    this.canvas.style.cursor = 'default';
+                    this.showMessage('选取模式已开启：点击标注选中，拖动平移，Delete 删除', 'success');
+                } else {
+                    selectStatusLabel.textContent = '关闭';
+                    selectStatusLabel.style.color = '#6c757d';
+                    this.canvas.style.cursor = 'crosshair';
+                    this.selectedAnnotation = null;
+                    this.updateAnnotationList();
+                }
+                this.redraw();
+            });
+            
             toolSelector.appendChild(containerDiv);
             
             // 添加滑块开关事件监听器
@@ -211,6 +260,14 @@ class AnnotationTool {
                             statusLabel.style.color = '#28a745';
                             // 确保当前工具状态同步
                             this.currentTool = 'sam3';
+                            // SAM3开启时自动关闭选取模式（互斥）
+                            if (this.selectMode) {
+                                this.selectMode = false;
+                                const selToggle = document.getElementById('select-mode-toggle');
+                                const selLabel = document.getElementById('select-mode-label');
+                                if (selToggle) selToggle.checked = false;
+                                if (selLabel) { selLabel.textContent = '关闭'; selLabel.style.color = '#6c757d'; }
+                            }
                             this.redraw();
                         } else {
                             // 如果未配置，取消勾选并提示用户
@@ -396,6 +453,15 @@ class AnnotationTool {
     // 设置当前工具类型
     setTool(toolType) {
         console.log('切换工具到:', toolType);
+        
+        // 切换标注工具时自动退出选取模式
+        if (this.selectMode) {
+            this.selectMode = false;
+            const selToggle = document.getElementById('select-mode-toggle');
+            const selLabel = document.getElementById('select-mode-label');
+            if (selToggle) selToggle.checked = false;
+            if (selLabel) { selLabel.textContent = '关闭'; selLabel.style.color = '#6c757d'; }
+        }
         
         // 对于实例分割项目，允许在segment和SAM3之间自由切换
         let finalToolType = toolType;
@@ -718,6 +784,12 @@ class AnnotationTool {
             return;
         }
         
+        // 选取模式拖动：统一走 moveSelectedAnnotation
+        if (this.selectMode && this.isDragging && this.selectedAnnotation) {
+            this.moveSelectedAnnotation(canvasX, canvasY);
+            return;
+        }
+        
         // 根据当前工具类型处理鼠标移动
         if (this.currentTool === 'segment') {
             // 如果实例分割工具正在绘制中，更新临时点位置
@@ -885,6 +957,23 @@ class AnnotationTool {
         // 如果正在绘制、拖拽、调整大小或抓手模式，使用特定光标
         if (this.isDrawing || this.isDragging || this.isResizing || this.isPanning) {
             return; // 保持当前操作的光标样式
+        }
+        
+        // 选取模式：悬停标注上=move，空白=default
+        if (this.selectMode) {
+            for (let i = this.annotations.length - 1; i >= 0; i--) {
+                const ann = this.annotations[i];
+                const isIn = ann.points
+                    ? this.isPointInPolygon(canvasX, canvasY, ann.points)
+                    : (canvasX >= ann.x && canvasX <= ann.x + ann.width &&
+                       canvasY >= ann.y && canvasY <= ann.y + ann.height);
+                if (isIn) {
+                    this.canvas.style.cursor = 'move';
+                    return;
+                }
+            }
+            this.canvas.style.cursor = 'default';
+            return;
         }
         
         // 编辑模式下，根据鼠标位置显示不同的光标
@@ -1144,6 +1233,44 @@ class AnnotationTool {
                canvasY >= titleTop && canvasY <= titleBottom;
     }
 
+    // === 选取模式的统一拖动（支持所有标注类型整体平移） ===
+    startSelectDrag(canvasX, canvasY) {
+        this.isDragging = true;
+        this.dragStartX = canvasX;
+        this.dragStartY = canvasY;
+        // 关键点标注拖动时同步移动所有关键点
+        this.canvas.style.cursor = 'move';
+        this.redraw();
+    }
+    
+    moveSelectedAnnotation(canvasX, canvasY) {
+        if (!this.selectedAnnotation) return;
+        const ann = this.selectedAnnotation;
+        const deltaX = canvasX - this.dragStartX;
+        const deltaY = canvasY - this.dragStartY;
+        
+        if (ann.points && Array.isArray(ann.points)) {
+            // 分割标注：平移所有点 + 边界框
+            ann.points.forEach(p => { p[0] += deltaX; p[1] += deltaY; });
+            ann.x += deltaX;
+            ann.y += deltaY;
+        } else if (ann.keypoints) {
+            // 关键点标注：平移框 + 所有关键点
+            ann.x += deltaX;
+            ann.y += deltaY;
+            ann.keypoints.forEach(kp => { kp.x += deltaX; kp.y += deltaY; });
+        } else {
+            // 矩形/旋转框：平移 x/y
+            ann.x += deltaX;
+            ann.y += deltaY;
+        }
+        
+        this.dragStartX = canvasX;
+        this.dragStartY = canvasY;
+        this.updateAnnotationList();
+        this.throttledRedraw();
+    }
+    
     isInAnnotationArea(annotation, canvasX, canvasY) {
         // 检查是否为实例分割标注（多点区域）
         if (annotation.points) {
@@ -1183,6 +1310,9 @@ class AnnotationTool {
     onCanvasClick(e) {
         // 如果正在绘制或处于抓手模式，不处理点击选择
         if (this.isDrawing || this.isPanning || this.isPanReady) return;
+        
+        // 选取模式：选中/取消已在 mousedown 里处理，click 不再干预
+        if (this.selectMode) return;
         
         // 如果刚刚完成绘制，不处理点击选择（防止重新选中）
         if (this.justFinishedDrawing) {
@@ -2346,6 +2476,41 @@ class AnnotationTool {
             return;
         }
         
+        // === 选取模式：点击=选中已有标注（不创建新标注），选中后可拖动 ===
+        if (this.selectMode) {
+            // 优先命中标题区域
+            for (let i = this.annotations.length - 1; i >= 0; i--) {
+                if (this.isInTitleArea(this.annotations[i], canvasX, canvasY, i)) {
+                    this.setSelectedAnnotation(this.annotations[i], true);
+                    this.startSelectDrag(canvasX, canvasY);
+                    return;
+                }
+            }
+            // 按类型命中检测（从后往前=最上层优先）
+            let hit = null;
+            for (let i = this.annotations.length - 1; i >= 0; i--) {
+                const ann = this.annotations[i];
+                const isIn = ann.points
+                    ? this.isPointInPolygon(canvasX, canvasY, ann.points)
+                    : (ann.hasOwnProperty('angle')
+                        ? this.obbTool.isPointInRotatedRect(ann, canvasX, canvasY)
+                        : (ann.keypoints
+                            ? (canvasX >= ann.x && canvasX <= ann.x + ann.width && canvasY >= ann.y && canvasY <= ann.y + ann.height)
+                            : (canvasX >= ann.x && canvasX <= ann.x + ann.width && canvasY >= ann.y && canvasY <= ann.y + ann.height)));
+                if (isIn) { hit = ann; break; }
+            }
+            if (hit) {
+                this.setSelectedAnnotation(hit, true);
+                this.startSelectDrag(canvasX, canvasY);
+            } else {
+                // 点空白：取消选中
+                this.selectedAnnotation = null;
+                this.updateAnnotationList();
+                this.redraw();
+            }
+            return;
+        }
+        
         // 如果准备好进行抓手模式，开始拖拽
         if (this.isPanReady) {
             this.isPanning = true;
@@ -2540,6 +2705,15 @@ class AnnotationTool {
         // 如果是SAM3工具，交由SAM3工具处理
         if (this.currentTool === 'sam3' && this.sam3Tool && this.sam3Tool.isActive) {
             this.sam3Tool.onMouseUp(e);
+            return;
+        }
+        
+        // 选取模式拖动结束：提交保存
+        if (this.selectMode && this.isDragging) {
+            this.isDragging = false;
+            this.canvas.style.cursor = 'default';
+            this.saveAnnotation();
+            this.justFinishedDragging = true;
             return;
         }
         
