@@ -66,6 +66,7 @@
 | 标注类型 | 检测框、实例分割多边形、OBB 旋转框、Pose 关键点 |
 | SAM3 AI 分割 | 配置 SAM3 权重后，支持点选、框选、文本提示进行实例分割，大幅提升标注效率 |
 | AI 自动标注 | 调用系统中已上传的模型对图片批量推理，预填标注结果后人工修正 |
+| 批量预标注 | 对实例分割项目批量跑 SAM3 文本提示（如"helmet, person"），无需训练模型即可冷启动；进度条实时刷新 |
 | 导入原标注 | 新建项目时勾选"导入原标注"，自动解析 ZIP 中的 images/labels 目录与 classes.txt |
 | 项目合并 | 将相同类型、相同类别数量的标注项目合并，支持重名自动处理（改名/覆盖/跳过）|
 | 导出 | 导出为系统数据集（含图片，可直接训练）或仅导出标签文件 |
@@ -285,6 +286,15 @@ dataset/
 | `GET /api/training/{id}/lineage` | 迭代谱系（各代末值指标 + 参数，过滤 output_dir）|
 | `GET /api/training/{id}/compare` | 多代完整指标数组（总页面多代曲线叠加数据源）|
 | `POST /api/auth/refresh` | JWT 滑动续期（过期 24h 内可续，续期后吊销旧 token）|
+
+### 批量预标注 API
+
+| 接口 | 说明 |
+|---|---|
+| `POST /api/annotation/projects/{id}/batch-pre-annotate` | 启动批量预标注任务（异步），v1 支持 SAM3 文本批量模式：传 `sam3_text_mapping: [{texts: ["helmet", "hard hat"], class_id: 0}, ...]`，服务端后台调用 SAM3 推理并写入标注；重复启动返回 409 |
+| `GET /api/annotation/projects/{id}/batch-pre-annotate-progress` | 查询任务进度（status/total/done/failed/current_image），前端每 3 秒轮询 |
+
+**数据飞轮入口**——SAM3 文本批量让"零训练模型"也能冷启动：先用 1 行文本提示（如 `helmet, person → 安全帽/工人`）批量预标注 500-1000 张 → 训练 v1 模型 → 用 v1 模型继续批量预标注大量新图 → 飞轮转起来。
 
 ### 数据集目录导入
 

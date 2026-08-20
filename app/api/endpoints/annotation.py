@@ -12,7 +12,7 @@ from app.schemas.annotation import (
     ImageAnnotationCreate, ImageAnnotation, ImageAnnotationUpdate,
     ProjectStats, ExportRequest, MergeProjectsRequest
 )
-from app.services.annotation_service import AnnotationService
+from app.services.annotation_service import AnnotationService, BATCH_PROGRESS
 
 router = APIRouter()
 
@@ -614,7 +614,6 @@ def auto_annotate_image(
     db: Session = Depends(get_db)
 ):
     """使用AI模型自动标注图片"""
-    from app.services.annotation_service import AnnotationService
     import uuid
 
     # 验证model_id格式
@@ -751,4 +750,147 @@ def merge_annotation_projects(
         delete_source_projects=request.delete_source_projects,
         duplicate_handling=request.duplicate_handling
     )
+
+
+# ========================================================================
+# 批量预标注（v1：SAM3 文本批量；YOLO 留作 v1.1）
+# ========================================================================
+
+def _run_batch_pre_annotate(project_id: str, mode: str, sam3_text_mapping: list,
+                             sam3_imgsz: int, sam3_half_precision: bool,
+                             device: str = "auto"):
+    """后台任务：跑批量预标注（独立 DB session，因为请求 session 已关闭）"""
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        service = AnnotationService()
+        service.batch_pre_annotate(
+            db=db,
+            project_id=UUID(project_id),
+            mode=mode,
+            sam3_text_mapping=sam3_text_mapping,
+            sam3_imgsz=sam3_imgsz,
+            sam3_half_precision=sam3_half_precision,
+            device=device,
+        )
+    except Exception as e:
+        logging.error(f"批量预标注后台任务异常: project_id={project_id}, err={e}", exc_info=True)
+        BATCH_PROGRESS[project_id] = {
+            "status": "failed",
+            "error": str(e),
+            "total": 0,
+            "done": 0,
+            "failed": 0,
+        }
+    finally:
+        db.close()
+
+
+@router.post("/projects/{project_id}/batch-pre-annotate")
+def start_batch_pre_annotate(
+    project_id: UUID,
+    background_tasks: BackgroundTasks,
+    mode: str = Body("sam3"),
+    sam3_text_mapping: List[Dict[str, Any]] = Body(...),
+    sam3_imgsz: int = Body(512),
+    sam3_half_precision: bool = Body(False),
+    device: str = Body("auto"),
+    db: Session = Depends(get_db),
+):
+    """
+    启动批量预标注任务（异步，立即返回；前端轮询查询进度）。
+
+    v1 仅支持 sam3 模式 + 实例分割项目。
+
+    device: "auto" (按 ultralytics 默认选 GPU/CPU) / "cpu" / "cuda:0" / "cuda:1" ...
+    """
+
+    # 验证项目存在
+    project = annotation_project.get(db, id=project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="项目不存在")
+    if project.project_type != "segmentation":
+        raise HTTPException(status_code=400, detail="批量预标注（SAM3）仅支持实例分割项目")
+
+    if mode != "sam3":
+        raise HTTPException(status_code=400, detail=f"模式 {mode} 暂未实现，v1 仅支持 sam3")
+
+    if not sam3_text_mapping:
+        raise HTTPException(status_code=400, detail="请至少配置一个文本→类别映射")
+
+    # 验证文本映射格式
+    valid_mappings = []
+    project_classes = project.classes if isinstance(project.classes, list) else []
+    for m in sam3_text_mapping:
+        texts = m.get("texts") if isinstance(m, dict) else None
+        class_id = m.get("class_id") if isinstance(m, dict) else None
+        if not texts or not isinstance(texts, list):
+            continue
+        if not isinstance(class_id, int) or class_id < 0 or class_id >= len(project_classes):
+            continue
+        valid_mappings.append({"texts": [str(t).strip() for t in texts if t], "class_id": class_id})
+
+    if not valid_mappings:
+        raise HTTPException(status_code=400, detail="文本映射无效：检查 texts/class_id 是否正确")
+
+    project_id_str = str(project_id)
+
+    # 若已有同名任务在进行中，拒绝重复启动
+    existing = BATCH_PROGRESS.get(project_id_str, {})
+    if existing.get("status") == "running":
+        raise HTTPException(status_code=409, detail="该项目已有批量预标注任务进行中")
+
+    # 验证 device 参数（限制范围，避免传奇怪值）
+    allowed_devices = {"auto", "cpu"}
+    try:
+        import torch as _torch
+        if _torch.cuda.is_available():
+            for i in range(_torch.cuda.device_count()):
+                allowed_devices.add(f"cuda:{i}")
+    except ImportError:
+        pass
+
+    if device not in allowed_devices:
+        # 不抛错，降级到 auto
+        logging.warning(f"[BatchPreAnnotate] 未知 device={device}，降级为 auto")
+        device = "auto"
+
+    # 注册后台任务
+    background_tasks.add_task(
+        _run_batch_pre_annotate,
+        project_id=project_id_str,
+        mode=mode,
+        sam3_text_mapping=valid_mappings,
+        sam3_imgsz=sam3_imgsz,
+        sam3_half_precision=sam3_half_precision,
+        device=device,
+    )
+
+    # 立刻占位进度（前端首次轮询不会拿到 404）
+    BATCH_PROGRESS[project_id_str] = {
+        "status": "running",
+        "total": 0,
+        "done": 0,
+        "failed": 0,
+        "low_confidence_count": 0,
+        "current_image": "",
+        "device": device,  # 让前端知道实际跑什么设备
+    }
+
+    return {
+        "success": True,
+        "project_id": project_id_str,
+        "mode": mode,
+        "message": "批量预标注任务已启动，前端请轮询 /batch-pre-annotate-progress 查询进度",
+    }
+
+
+@router.get("/projects/{project_id}/batch-pre-annotate-progress")
+def get_batch_pre_annotate_progress(project_id: UUID):
+    """查询批量预标注任务进度"""
+    progress = BATCH_PROGRESS.get(str(project_id))
+    if not progress:
+        return {"status": "not_found", "total": 0, "done": 0, "failed": 0}
+    return progress
 

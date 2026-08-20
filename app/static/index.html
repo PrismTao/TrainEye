@@ -94,6 +94,8 @@
                 </div>
             </div>
         </aside>
+    </template>
+
 
         <!-- 顶部精简栏 -->
         <header class="navbar navbar-expand-sm d-print-none">
@@ -1754,13 +1756,6 @@
 
     <!-- 添加数据集模态框内容 -->
     <template id="add-dataset-template">
-        <div class="page-header d-print-none mb-4">
-            <div class="row align-items-center">
-                <div class="col">
-                    <h2 class="page-title">上传数据集</h2>
-                </div>
-            </div>
-        </div>
         <div class="row row-deck row-cards">
             <div class="col-12">
                 <div class="card">
@@ -1864,13 +1859,6 @@
 
     <!-- 服务器数据集模态框内容 -->
     <template id="import-local-dataset-template">
-        <div class="page-header d-print-none mb-4">
-            <div class="row align-items-center">
-                <div class="col">
-                    <h2 class="page-title">导入服务器数据集</h2>
-                </div>
-            </div>
-        </div>
         <div class="row row-deck row-cards">
             <div class="col-12">
                 <div class="card">
@@ -1998,14 +1986,6 @@
 
     <!-- COCO格式JSON转换模态框内容 -->
     <template id="convert-coco-template">
-        <div class="page-header d-print-none mb-4">
-            <div class="row align-items-center">
-                <div class="col">
-                    <div class="page-pretitle">数据管理</div>
-                    <h2 class="page-title">COCO格式转换</h2>
-                </div>
-            </div>
-        </div>
         <div class="row row-deck row-cards">
             <div class="col-12">
                 <div class="card">
@@ -2170,13 +2150,6 @@
 
     <!-- 添加模型模态框内容 -->
     <template id="add-model-template">
-        <div class="page-header d-print-none mb-4">
-            <div class="row align-items-center">
-                <div class="col">
-                    <h2 class="page-title">添加模型</h2>
-                </div>
-            </div>
-        </div>
         <div class="row row-deck row-cards">
             <div class="col-12">
                 <div class="card">
@@ -2225,13 +2198,6 @@
 
     <!-- 创建训练任务模态框内容 -->
     <template id="add-training-template">
-        <div class="page-header d-print-none mb-4">
-            <div class="row align-items-center">
-                <div class="col">
-                    <h2 class="page-title">新建训练</h2>
-                </div>
-            </div>
-        </div>
         <div class="row row-deck row-cards">
             <div class="col-12">
                 <div class="card">
@@ -2421,6 +2387,9 @@
                     <div class="btn-list">
                         <button class="btn btn-primary" id="create-annotation-project-btn">
                             <i class="bi bi-plus-lg me-1"></i>创建标注项目
+                        </button>
+                        <button class="btn btn-outline-primary" id="batch-pre-annotate-btn">
+                            <i class="bi bi-magic me-1"></i>批量预标注
                         </button>
                         <button class="btn btn-outline-primary" id="merge-annotation-projects-btn">
                             <i class="bi bi-intersect me-1"></i>合并标注项目
@@ -2635,13 +2604,6 @@
 
     <!-- 合并标注项目模态框内容 -->
     <template id="merge-annotation-projects-template">
-        <div class="page-header d-print-none mb-4">
-            <div class="row align-items-center">
-                <div class="col">
-                    <h2 class="page-title">合并标注项目</h2>
-                </div>
-            </div>
-        </div>
         <div class="row row-deck row-cards">
             <div class="col-12">
                 <div class="card">
@@ -2718,13 +2680,6 @@
 
     <!-- SAM3配置模态框内容 -->
     <template id="sam3-config-template">
-        <div class="page-header d-print-none mb-4">
-            <div class="row align-items-center">
-                <div class="col">
-                    <h2 class="page-title">SAM3配置</h2>
-                </div>
-            </div>
-        </div>
         <div class="row row-deck row-cards">
             <div class="col-12">
                 <div class="card">
@@ -2767,13 +2722,6 @@
 
     <!-- 创建标注项目模态框内容 -->
     <template id="create-annotation-project-template">
-        <div class="page-header d-print-none mb-4">
-            <div class="row align-items-center">
-                <div class="col">
-                    <h2 class="page-title">创建标注项目</h2>
-                </div>
-            </div>
-        </div>
         <div class="row row-deck row-cards">
             <div class="col-12">
                 <div class="card">
@@ -2930,6 +2878,107 @@
                 </div>
             </div>
         </div>
+    </template>
+
+    <!-- 批量预标注弹窗（v1：SAM3 文本批量） -->
+    <template id="batch-pre-annotate-template">
+        <div class="page-header d-print-none mb-4">
+            <div class="row align-items-center">
+                <div class="col">
+                    <div class="text-secondary mt-1">对已有项目批量生成预标注（v1：SAM3 文本批量）</div>
+                </div>
+            </div>
+        </div>
+        <form id="batch-pre-annotate-form">
+            <div class="card mb-3">
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">目标项目 <span class="text-danger">*</span></label>
+                        <select class="form-select" id="batch-pre-annotate-project" required>
+                            <option value="">-- 请选择项目（仅显示实例分割项目）--</option>
+                        </select>
+                        <div class="form-text">v1 仅支持实例分割（segmentation）项目</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">模式</label>
+                        <select class="form-select" id="batch-pre-annotate-mode">
+                            <option value="sam3">SAM3 文本批量（无需训练模型，冷启动期使用）</option>
+                        </select>
+                        <div class="form-text">YOLO 模型批量预标注 v1 暂未实现，后续版本提供</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-3" id="batch-pre-annotate-text-mapping-card">
+                <div class="card-header">
+                    <h3 class="card-title">文本→类别映射</h3>
+                </div>
+                <div class="card-body">
+                    <div id="batch-pre-annotate-mapping-list"></div>
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="batch-pre-annotate-add-mapping">
+                        <i class="bi bi-plus"></i> 添加一行
+                    </button>
+                    <div class="form-text mt-2">
+                        每行格式：<code>文本1, 文本2, 文本3 → 类别</code>，多个同义词用 <code>,</code> 分隔；
+                        类别必须与项目定义的类别匹配；同文本组的 mask 全部归属该类别。
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h3 class="card-title">SAM3 推理参数</h3>
+                </div>
+                <div class="card-body">
+                    <div class="row">
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">图像尺寸</label>
+                            <input type="number" class="form-control" id="batch-pre-annotate-imgsz" value="512" min="256" max="2048" step="64">
+                            <div class="form-text">CPU 建议 512，GPU 可用 1024</div>
+                        </div>
+                        <div class="col-md-4 mb-3">
+                            <label class="form-label">计算设备</label>
+                            <select class="form-select" id="batch-pre-annotate-device">
+                                <option value="auto" selected>自动（推荐）</option>
+                                <option value="cpu">CPU（兼容）</option>
+                            </select>
+                            <div class="form-text" id="batch-pre-annotate-device-hint">检测中...</div>
+                        </div>
+                        <div class="col-md-4 mb-3 >
+                            <label class="form-label">半精度（仅 GPU）</label>
+                            <input class="form-check-input" type="checkbox" id="batch-pre-annotate-half">
+                        </div>
+                    </div>
+                    <div class="alert alert-info mb-0" role="alert">
+                        <i class="bi bi-info-circle"></i>
+                        批量任务在后台异步执行，可在列表页继续操作其他项目；完成前请勿重复启动同一项目。
+                    </div>
+                </div>
+            </div>
+
+            <div class="card mb-3 d-none" id="batch-pre-annotate-progress-card">
+                <div class="card-header">
+                    <h3 class="card-title">任务进度</h3>
+                </div>
+                <div class="card-body">
+                    <div class="mb-2 d-flex justify-content-between">
+                        <span id="batch-pre-annotate-progress-text">等待启动...</span>
+                        <span class="text-secondary" id="batch-pre-annotate-progress-counts"></span>
+                    </div>
+                    <div class="progress" style="height: 14px;">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated" id="batch-pre-annotate-progress-bar" style="width: 0%"></div>
+                    </div>
+                    <div class="text-secondary mt-2" id="batch-pre-annotate-current-image"></div>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-end gap-2">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="submit" class="btn btn-primary" id="batch-pre-annotate-submit">
+                    <i class="bi bi-play-circle"></i> 启动批量预标注
+                </button>
+            </div>
+        </form>
     </template>
 
     <!-- 系统监控页面 -->

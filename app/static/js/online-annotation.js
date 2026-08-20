@@ -2070,6 +2070,432 @@ class OnlineAnnotation {
 // 创建全局实例
 window.onlineAnnotation = new OnlineAnnotation();
 
+
+// ========================================================================
+// 批量预标注管理器（v1：SAM3 文本批量；YOLO 留作 v1.1）
+// ========================================================================
+
+class BatchPreAnnotateManager {
+    constructor() {
+        this.pollTimer = null;
+        this.currentProjectId = null;
+        this.currentProjectClasses = [];
+        this.initEventListeners();
+    }
+
+    initEventListeners() {
+        // 入口按钮（在主弹窗外的"批量预标注"按钮，由 index.html 或调用方注入）
+        document.addEventListener('click', (e) => {
+            if (e.target && e.target.id === 'batch-pre-annotate-btn') {
+                this.showModal();
+            }
+        });
+
+        // 弹窗打开后绑定内部事件（用 mutation observer 兜底）
+        const observer = new MutationObserver(() => {
+            const addBtn = document.getElementById('batch-pre-annotate-add-mapping');
+            if (addBtn && !addBtn.dataset.bound) {
+                addBtn.dataset.bound = '1';
+                addBtn.addEventListener('click', () => this.addMappingRow());
+            }
+            const form = document.getElementById('batch-pre-annotate-form');
+            if (form && !form.dataset.bound) {
+                form.dataset.bound = '1';
+                form.addEventListener('submit', (e) => {
+                    e.preventDefault();
+                    this.submit();
+                });
+            }
+            // 设备下拉：首次出现时填充 GPU 选项 + half/device 互斥
+            const deviceSelect = document.getElementById('batch-pre-annotate-device');
+            if (deviceSelect && !deviceSelect.dataset.bound) {
+                deviceSelect.dataset.bound = '1';
+                this.populateDeviceOptions();
+                const halfCheck = document.getElementById('batch-pre-annotate-half');
+                if (halfCheck && !halfCheck.dataset.bound) {
+                    halfCheck.dataset.bound = '1';
+                    halfCheck.addEventListener('change', () => this.toggleHalfByDevice());
+                }
+                deviceSelect.addEventListener('change', () => this.toggleHalfByDevice());
+            }
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+    }
+
+    async populateDeviceOptions() {
+        // 探测 GPU：后端没有专门的端点，前端用 navigator.hardwareConcurrency 不可靠，
+        // 退而求其次：从训练管理已有的 GPU 列表或者 sam3 模块的 available 端点拿
+        const deviceSelect = document.getElementById('batch-pre-annotate-device');
+        const hint = document.getElementById('batch-pre-annotate-device-hint');
+        if (!deviceSelect) return;
+
+        // 默认只保留 auto / cpu，GPU 选项由后端探测结果填充
+        try {
+            const resp = await authenticatedFetch(`${API_URL}/sam3/available`, { method: 'GET' });
+            const data = await resp.json();
+            if (data && data.available && data.message) {
+                // 解析 "Available on cuda:0" 这种字符串
+                const m = /cuda:(\d+)/.exec(data.message);
+                if (m) {
+                    for (let i = 0; i <= parseInt(m[1], 10); i++) {
+                        if (i === 0) continue; // 0 已被 auto 占位
+                        const opt = document.createElement('option');
+                        opt.value = `cuda:${i}`;
+                        opt.textContent = `CUDA ${i}`;
+                        deviceSelect.appendChild(opt);
+                    }
+                    if (hint) hint.textContent = `检测到 GPU：${data.message}`;
+                } else {
+                    if (hint) hint.textContent = '当前环境为 CPU（SAM3 推理较慢，建议 512 尺寸）';
+                }
+            } else {
+                if (hint) hint.textContent = `SAM3 不可用：${data && data.message || '未知'}`;
+            }
+        } catch (e) {
+            if (hint) hint.textContent = '设备探测失败，默认自动';
+        }
+    }
+
+    toggleHalfByDevice() {
+        // 选了 CPU 自动取消 half
+        const deviceSelect = document.getElementById('batch-pre-annotate-device');
+        const halfCheck = document.getElementById('batch-pre-annotate-half');
+        if (!deviceSelect || !halfCheck) return;
+        if (deviceSelect.value === 'cpu') {
+            halfCheck.checked = false;
+            halfCheck.disabled = true;
+        } else {
+            halfCheck.disabled = false;
+        }
+    }
+
+    async showModal() {
+        const modalTitle = document.querySelector('.modal-title');
+        const modalBody = document.querySelector('.modal-body');
+        const modalSubmit = document.getElementById('modalSubmit');
+        const modalFooter = modalSubmit ? modalSubmit.closest('.modal-footer') : null;
+
+        modalTitle.textContent = '批量预标注';
+
+        const template = document.getElementById('batch-pre-annotate-template');
+        if (!template) {
+            console.error('batch-pre-annotate-template not found');
+            return;
+        }
+        modalBody.innerHTML = template.innerHTML;
+
+        // 隐藏 mainModal 自己的 footer（让模板内的"取消/启动"按钮接管）
+        if (modalFooter) modalFooter.style.display = 'none';
+        const modalEl = document.getElementById('mainModal');
+        const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
+
+        // 关闭时恢复 footer
+        const restoreFooter = () => {
+            if (modalFooter) modalFooter.style.display = '';
+            this.stopPolling();
+            modalEl.removeEventListener('hidden.bs.modal', restoreFooter);
+        };
+        modalEl.addEventListener('hidden.bs.modal', restoreFooter);
+
+        // 加载项目列表（只显示实例分割项目）
+        await this.loadSegmentationProjects();
+
+        // 初始化映射行（默认 1 行）
+        this.resetMappingRows();
+
+        bsModal.show();
+    }
+
+    async loadSegmentationProjects() {
+        const select = document.getElementById('batch-pre-annotate-project');
+        if (!select) return;
+        select.innerHTML = '<option value="">加载中...</option>';
+        try {
+            const resp = await authenticatedFetch(`${API_URL}/annotation/projects/`);
+            if (!resp.ok) throw new Error('加载项目列表失败');
+            const data = await resp.json();
+            const segProjects = (data.projects || data || []).filter(p => p.project_type === 'segmentation');
+            select.innerHTML = '<option value="">-- 请选择项目（仅显示实例分割项目）--</option>';
+            if (segProjects.length === 0) {
+                select.innerHTML += '<option value="" disabled>暂无实例分割项目</option>';
+                return;
+            }
+            segProjects.forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = p.id;
+                opt.textContent = `${p.name}（${(p.classes || []).length} 类，${p.image_count || 0} 图）`;
+                opt.dataset.classes = JSON.stringify(p.classes || []);
+                select.appendChild(opt);
+            });
+            select.onchange = () => {
+                const opt = select.options[select.selectedIndex];
+                try {
+                    this.currentProjectClasses = JSON.parse(opt.dataset.classes || '[]');
+                } catch (e) {
+                    this.currentProjectClasses = [];
+                }
+                this.refreshMappingClassOptions();
+            };
+        } catch (err) {
+            console.error('加载项目列表失败', err);
+            select.innerHTML = '<option value="">加载失败，请重试</option>';
+        }
+    }
+
+    resetMappingRows() {
+        const list = document.getElementById('batch-pre-annotate-mapping-list');
+        if (!list) return;
+        list.innerHTML = '';
+        this.addMappingRow();
+    }
+
+    addMappingRow() {
+        const list = document.getElementById('batch-pre-annotate-mapping-list');
+        if (!list) return;
+        const row = document.createElement('div');
+        row.className = 'batch-mapping-row mb-2';
+        row.innerHTML = `
+            <div class="input-group">
+                <input type="text" class="form-control batch-mapping-texts" placeholder="helmet, hard hat（多个文本用英文逗号分隔）">
+                <span class="input-group-text">→</span>
+                <select class="form-select batch-mapping-class" style="max-width: 200px;">
+                    <option value="">-- 类别 --</option>
+                </select>
+                <button type="button" class="btn btn-outline-danger batch-mapping-remove" title="删除此行">
+                    <i class="bi bi-trash"></i>
+                </button>
+            </div>
+        `;
+        list.appendChild(row);
+        this.refreshMappingClassOptions();
+        row.querySelector('.batch-mapping-remove').addEventListener('click', () => row.remove());
+    }
+
+    refreshMappingClassOptions() {
+        const classSelects = document.querySelectorAll('.batch-mapping-class');
+        classSelects.forEach(sel => {
+            const current = sel.value;
+            sel.innerHTML = '<option value="">-- 类别 --</option>';
+            this.currentProjectClasses.forEach((cls, idx) => {
+                const opt = document.createElement('option');
+                opt.value = idx;
+                opt.textContent = `${idx}: ${cls}`;
+                sel.appendChild(opt);
+            });
+            if (current) sel.value = current;
+        });
+    }
+
+    collectMapping() {
+        const rows = document.querySelectorAll('.batch-mapping-row');
+        const out = [];
+        rows.forEach(row => {
+            const textsRaw = row.querySelector('.batch-mapping-texts').value || '';
+            const classId = row.querySelector('.batch-mapping-class').value;
+            const texts = textsRaw.split(',').map(s => s.trim()).filter(Boolean);
+            if (texts.length === 0 || classId === '') return;
+            out.push({ texts, class_id: parseInt(classId, 10) });
+        });
+        return out;
+    }
+
+    async submit() {
+        const projectId = document.getElementById('batch-pre-annotate-project').value;
+        if (!projectId) {
+            showAlert('请选择目标项目', 'warning');
+            return;
+        }
+        const mapping = this.collectMapping();
+        if (mapping.length === 0) {
+            showAlert('请至少配置一行文本→类别映射', 'warning');
+            return;
+        }
+        const imgsz = parseInt(document.getElementById('batch-pre-annotate-imgsz').value, 10) || 512;
+        const half = document.getElementById('batch-pre-annotate-half').checked;
+        const device = document.getElementById('batch-pre-annotate-device').value || 'auto';
+
+        const submitBtn = document.getElementById('batch-pre-annotate-submit');
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> 启动中...';
+
+        try {
+            const resp = await authenticatedFetch(
+                `${API_URL}/annotation/projects/${projectId}/batch-pre-annotate`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        mode: 'sam3',
+                        sam3_text_mapping: mapping,
+                        sam3_imgsz: imgsz,
+                        sam3_half_precision: half,
+                        device: device,
+                    }),
+                }
+            );
+            const data = await resp.json();
+            if (!resp.ok) {
+                throw new Error(data.detail || '启动失败');
+            }
+            showAlert('批量预标注任务已启动', 'success');
+            this.currentProjectId = projectId;
+            // 显示进度卡
+            document.getElementById('batch-pre-annotate-progress-card').classList.remove('d-none');
+            // 防连点：成功后永久禁用按钮 + 改文案（直到任务完成/失败才恢复）
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="bi bi-hourglass-split"></i> 任务进行中...';
+            this.submitBtnStartingState = '<i class="bi bi-play-circle"></i> 启动批量预标注';
+            this.startPolling();
+        } catch (err) {
+            showAlert('启动失败：' + err.message, 'danger');
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<i class="bi bi-play-circle"></i> 启动批量预标注';
+        }
+        // 注：成功路径不恢复按钮（任务进行中必须禁用）
+    }
+
+    startPolling() {
+        this.stopPolling();
+        this.pollTimer = setInterval(() => this.pollProgress(), 30000);
+        this.pollProgress();
+    }
+
+    stopPolling() {
+        if (this.pollTimer) {
+            clearInterval(this.pollTimer);
+            this.pollTimer = null;
+        }
+    }
+
+    async pollProgress() {
+        if (!this.currentProjectId) return;
+        try {
+            const resp = await authenticatedFetch(
+                `${API_URL}/annotation/projects/${this.currentProjectId}/batch-pre-annotate-progress`
+            );
+            const data = await resp.json();
+            this.renderProgress(data);
+            if (data.status === 'completed' || data.status === 'failed') {
+                this.stopPolling();
+                // 任务结束（成功或失败），恢复启动按钮 + 关闭弹窗可正常点取消
+                this._restoreSubmitBtn();
+                if (data.status === 'completed') {
+                    const failedReasons = data.failed_reasons || [];
+                    const reasonHint = failedReasons.length > 0
+                        ? `（${failedReasons.length} 类失败原因，详见下方）`
+                        : '';
+                    showAlert(
+                        `批量预标注完成：${data.annotated || 0} 张成功，${data.failed || 0} 张失败${reasonHint}`,
+                        (data.failed || 0) > 0 ? 'warning' : 'success',
+                        6000
+                    );
+                } else {
+                    showAlert('批量预标注失败：' + (data.error || '未知错误'), 'danger', 8000);
+                }
+            }
+        } catch (err) {
+            console.error('轮询进度失败', err);
+        }
+    }
+
+    _restoreSubmitBtn() {
+        const submitBtn = document.getElementById('batch-pre-annotate-submit');
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = '<i class="bi bi-play-circle"></i> 启动批量预标注';
+        }
+    }
+
+    renderProgress(data) {
+        const total = data.total || 0;
+        const done = data.done || 0;
+        const failed = data.failed || 0;
+        const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+
+        const bar = document.getElementById('batch-pre-annotate-progress-bar');
+        const text = document.getElementById('batch-pre-annotate-progress-text');
+        const counts = document.getElementById('batch-pre-annotate-progress-counts');
+        const cur = document.getElementById('batch-pre-annotate-current-image');
+        const progressCard = document.getElementById('batch-pre-annotate-progress-card');
+
+        if (bar) {
+            bar.style.width = percent + '%';
+            bar.textContent = percent + '%';
+            // 失败时进度条变红
+            if (failed > 0 && data.status === 'completed') {
+                bar.classList.remove('progress-bar-animated', 'bg-primary', 'bg-success');
+                bar.classList.add('bg-warning');
+            }
+        }
+        if (text) {
+            const statusMap = {
+                running: '正在处理',
+                completed: '已完成',
+                failed: '已失败',
+                not_found: '任务不存在',
+            };
+            text.textContent = statusMap[data.status] || data.status;
+        }
+        if (counts) {
+            counts.textContent = total > 0 ? `${done} / ${total}${failed > 0 ? '（失败 ' + failed + '）' : ''}` : '';
+        }
+        if (cur) {
+            cur.textContent = data.current_image ? `当前图片：${data.current_image}` : '';
+        }
+        // 动态渲染失败原因（纯 JS 创建 DOM，不动 HTML 源）
+        this._renderFailedReasons(data, progressCard);
+    }
+
+    _renderFailedReasons(data, progressCard) {
+        if (!progressCard) return;
+        const reasons = data.failed_reasons || [];
+        // 移除旧的失败原因节点
+        const old = progressCard.querySelector('.batch-failed-reasons');
+        if (old) old.remove();
+        if (reasons.length === 0) return;
+
+        const wrap = document.createElement('div');
+        wrap.className = 'batch-failed-reasons mt-3';
+        let html = `<div class="alert alert-warning mb-2 py-2"><strong>失败原因（共 ${data.failed || 0} 张）</strong></div>`;
+        html += '<ul class="list-group">';
+        reasons.forEach(item => {
+            const reason = this._escapeHtml(item.reason || '');
+            const count = item.count || 0;
+            const samples = (item.samples || []).map(s => {
+                const img = this._escapeHtml(s.image || '');
+                const det = this._escapeHtml(s.detail || '');
+                return det ? `${img} (${det})` : img;
+            }).join('；');
+            html += `
+                <li class="list-group-item">
+                    <div class="d-flex justify-content-between">
+                        <span><code>${reason}</code></span>
+                        <span class="badge bg-warning text-dark">${count} 张</span>
+                    </div>
+                    ${samples ? `<div class="text-secondary small mt-1">示例：${samples}${count > samples.split('；').length ? ' ...' : ''}</div>` : ''}
+                </li>
+            `;
+        });
+        html += '</ul>';
+        wrap.innerHTML = html;
+        // 插到进度卡 body 末尾（动态节点，不影响静态 HTML）
+        const body = progressCard.querySelector('.card-body') || progressCard;
+        body.appendChild(wrap);
+    }
+
+    _escapeHtml(s) {
+        if (s === null || s === undefined) return '';
+        return String(s)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+}
+
+window.batchPreAnnotateManager = new BatchPreAnnotateManager();
+
 // 导出供其他模块使用
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = OnlineAnnotation;

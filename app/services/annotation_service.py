@@ -18,10 +18,39 @@ from app.core.config import settings
 from app.crud import annotation_project, image_annotation, dataset
 from app.models.annotation import AnnotationProject as AnnotationProjectModel, ImageAnnotation as ImageAnnotationModel
 from app.schemas.annotation import (
-    AnnotationProjectCreate, AnnotationProjectUpdate, ImageAnnotationCreate, 
+    AnnotationProjectCreate, AnnotationProjectUpdate, ImageAnnotationCreate,
     BoundingBox, ExportRequest, Annotation, ClassKeypointConfig, ImageAnnotation
 )
-from app.schemas.dataset import DatasetCreate
+logger = logging.getLogger(__name__)
+
+
+# 批量预标注任务进度（内存字典，重启会清空；key=project_id 字符串）
+# 设计为模块级单例：端点可以无依赖地查询/更新进度
+BATCH_PROGRESS: Dict[str, Dict[str, Any]] = {}
+
+
+def _record_failure(
+    failed_reasons: List[Dict[str, Any]],
+    reason: str,
+    image_name: str,
+    detail: str = "",
+    max_samples: int = 3,
+) -> None:
+    """
+    聚合一条失败记录：同类 reason 合并计数，保留最多 max_samples 个样本图片名 + detail。
+    failed_reasons 列表里每项 = {"reason": str, "count": int, "samples": [{"image": str, "detail": str}, ...]}
+    """
+    for item in failed_reasons:
+        if item["reason"] == reason:
+            item["count"] += 1
+            if len(item["samples"]) < max_samples:
+                item["samples"].append({"image": image_name, "detail": detail})
+            return
+    failed_reasons.append({
+        "reason": reason,
+        "count": 1,
+        "samples": [{"image": image_name, "detail": detail}],
+    })
 
 class AnnotationService:
     def __init__(self):
@@ -2460,5 +2489,465 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
         
         if import_result:
             result["import_result"] = import_result
-        
+
         return result
+
+    # ========================================================================
+    # 批量预标注（v1：SAM3 文本批量路径；YOLO 路径留作 v1.1）
+    # ========================================================================
+
+    def _resolve_device(self, device: str) -> str:
+        """
+        解析 device 参数。
+
+        - "auto": 若 CUDA 可用用 cuda:0，否则 cpu
+        - "cpu": 强制 CPU
+        - "cuda:N": 强制指定 GPU（若该 GPU 不可用则降级到 cpu + warning）
+        """
+        try:
+            import torch
+        except ImportError:
+            return "cpu"
+
+        if device == "auto":
+            return "cuda:0" if torch.cuda.is_available() else "cpu"
+
+        if device == "cpu":
+            return "cpu"
+
+        # cuda:N
+        if device.startswith("cuda:"):
+            try:
+                idx = int(device.split(":", 1)[1])
+                if torch.cuda.is_available() and 0 <= idx < torch.cuda.device_count():
+                    return device
+                logger.warning(f"[BatchPreAnnotate] 请求 {device} 不可用（CUDA 不可用或索引越界），降级为 cpu")
+                return "cpu"
+            except (ValueError, IndexError):
+                logger.warning(f"[BatchPreAnnotate] device 格式错误: {device}，降级为 cpu")
+                return "cpu"
+
+        # 未知值
+        logger.warning(f"[BatchPreAnnotate] 未知 device: {device}，降级为 cpu")
+        return "cpu"
+
+    def batch_pre_annotate(
+        self,
+        db: Session,
+        project_id: UUID,
+        mode: str = "sam3",
+        sam3_text_mapping: Optional[List[Dict[str, Any]]] = None,
+        sam3_imgsz: int = 512,
+        sam3_half_precision: bool = False,
+        device: str = "auto",
+    ) -> Dict[str, Any]:
+        """
+        批量预标注。
+
+        Args:
+            project_id: 目标项目 ID（必须已存在且已通过 _scan_images 入库图片）
+            mode: 'sam3'（v1 实现）/'yolo'（v1.1 预留）
+            sam3_text_mapping: SAM3 模式下，文本→类别映射列表；
+                格式：[{"texts": ["helmet", "hard hat"], "class_id": 0}, ...]
+            sam3_imgsz: SAM3 推理图像尺寸（CPU 建议 512，GPU 可用 1024）
+            sam3_half_precision: SAM3 半精度开关
+            device: 'auto' (按 ultralytics 默认选) / 'cpu' / 'cuda:0' / 'cuda:1' ...
+
+        Returns:
+            {success, total, annotated, failed, low_confidence_count}
+        """
+        from app.api.endpoints.sam3 import (
+            get_shared_sam_model, SAM3_AVAILABLE,
+        )
+
+        # 解析 device：auto 时复用 sam3 模块的 BEST_DEVICE 逻辑
+        resolved_device = self._resolve_device(device)
+        logger.info(
+            f"[BatchPreAnnotate] device 请求={device} 实际使用={resolved_device} "
+            f"(sam3_imgsz={sam3_imgsz}, half={sam3_half_precision})"
+        )
+
+        project_id_str = str(project_id)
+        BATCH_PROGRESS[project_id_str] = {
+            "status": "running",
+            "total": 0,
+            "done": 0,
+            "failed": 0,
+            "low_confidence_count": 0,
+            "current_image": "",
+            "failed_reasons": [],
+            "device": resolved_device,
+        }
+
+        # 失败原因聚合：同类合并 + 计数 + 保留前 3 个样本
+        failed_reasons: List[Dict[str, Any]] = []
+
+        # 项目校验
+        project = annotation_project.get(db, id=project_id)
+        if not project:
+            BATCH_PROGRESS[project_id_str].update({"status": "failed", "error": "项目不存在"})
+            raise HTTPException(status_code=404, detail="项目不存在")
+
+        # 仅支持 segmentation 项目（SAM3 输出多边形）
+        if project.project_type != "segmentation":
+            BATCH_PROGRESS[project_id_str].update({"status": "failed", "error": "仅实例分割项目支持 SAM3 批量"})
+            raise HTTPException(status_code=400, detail="批量预标注仅支持实例分割项目（segmentation）")
+
+        if not SAM3_AVAILABLE:
+            BATCH_PROGRESS[project_id_str].update({"status": "failed", "error": "SAM3 不可用"})
+            raise HTTPException(status_code=500, detail="SAM3 不可用，请确认 ultralytics 与 torch 已安装")
+
+        if mode != "sam3":
+            BATCH_PROGRESS[project_id_str].update({"status": "failed", "error": f"模式 {mode} 暂未实现"})
+            raise HTTPException(status_code=400, detail=f"模式 {mode} 暂未实现，v1 仅支持 sam3")
+
+        if not sam3_text_mapping:
+            BATCH_PROGRESS[project_id_str].update({"status": "failed", "error": "文本映射为空"})
+            raise HTTPException(status_code=400, detail="请至少配置一个文本→类别映射")
+
+        # 拉取项目下所有图片
+        images = image_annotation.get_by_project_id(db, project_id=project_id, skip=0, limit=100000)
+        total = len(images)
+        BATCH_PROGRESS[project_id_str]["total"] = total
+
+        project_classes = project.classes if isinstance(project.classes, list) else []
+
+        logger.info(
+            f"[BatchPreAnnotate] project={project_id_str} 模式={mode} "
+            f"总图片数={total} 文本映射组数={len(sam3_text_mapping)}"
+        )
+        for i, m in enumerate(sam3_text_mapping):
+            cls_id = m.get("class_id")
+            txts = m.get("texts", [])
+            cls_name = project_classes[cls_id] if 0 <= cls_id < len(project_classes) else f"#{cls_id}"
+            logger.info(f"  组{i+1}: class={cls_name}({cls_id}) texts={txts}")
+
+        # 找到 SAM3 模型路径（读取 sam3_config.json）
+        from app.api.endpoints.sam3 import load_sam3_config
+        sam3_config = load_sam3_config()
+        sam3_model_path = sam3_config.get("model_path", "")
+        if not sam3_model_path or not os.path.exists(sam3_model_path):
+            BATCH_PROGRESS[project_id_str].update({"status": "failed", "error": "未配置 SAM3 模型路径"})
+            raise HTTPException(status_code=400, detail="未配置 SAM3 模型路径，请先在设置页配置")
+
+        # 加载 SAM3 模型（共享缓存）
+        # Ultralytics 8.4.x：SAM3 文本提示必须用 SAM3SemanticPredictor 接口
+        # 而不是 SAM(...).predict(text=...)（后者走 SAM 2 视觉提示 API，不接受 text 参数）
+        get_shared_sam_model(sam3_model_path)  # 预热缓存，触发模型加载
+        sam_predictor = self._ensure_sam3_semantic_predictor(
+            sam3_model_path, sam3_imgsz, sam3_half_precision, resolved_device,
+        )
+
+        annotated = 0
+        failed = 0
+        low_conf_count = 0
+        import time as _time
+        start_ts = _time.time()
+
+        for idx, img in enumerate(images):
+            img_start_ts = _time.time()
+            try:
+                # 构建图片绝对路径
+                image_path_str = str(img.image_path) if img.image_path else ""
+                image_name_str = str(img.image_name) if img.image_name else ""
+                image_directory_str = str(project.image_directory) if project.image_directory else ""
+
+                if image_path_str.startswith("datasets/"):
+                    resolved = Path("app/static") / image_path_str
+                elif Path(image_path_str).is_absolute():
+                    resolved = Path(image_path_str)
+                else:
+                    # image_path 可能只是文件名
+                    if Path(image_path_str).name == image_path_str and image_directory_str:
+                        resolved = Path(image_directory_str) / image_path_str
+                    else:
+                        resolved = Path(image_path_str)
+
+                if not resolved.exists() and image_directory_str and image_name_str:
+                    resolved = Path(image_directory_str) / image_name_str
+
+                if not resolved.exists():
+                    failed += 1
+                    _record_failure(failed_reasons, "图片文件不存在", image_name_str, str(resolved))
+                    BATCH_PROGRESS[project_id_str]["failed"] = failed
+                    BATCH_PROGRESS[project_id_str]["done"] = annotated + failed
+                    BATCH_PROGRESS[project_id_str]["current_image"] = image_name_str
+                    BATCH_PROGRESS[project_id_str]["failed_reasons"] = failed_reasons
+                    logger.warning(f"[BatchPreAnnotate] [{idx+1}/{total}] {image_name_str} 文件不存在")
+                    continue
+
+                logger.info(
+                    f"[BatchPreAnnotate] [{idx+1}/{total}] 开始 {image_name_str} "
+                    f"(device={resolved_device}, imgsz={sam3_imgsz})"
+                )
+
+                # 对每个文本组单独跑一次 SAM3，归属对应 class_id
+                ann_list: List[Dict[str, Any]] = []
+                for mapping in sam3_text_mapping:
+                    texts = mapping.get("texts", []) or []
+                    class_id = mapping.get("class_id", -1)
+                    if not texts or class_id < 0 or class_id >= len(project_classes):
+                        continue
+
+                    polygons = self._sam3_text_predict(
+                        sam_model=sam_predictor,
+                        image_path=str(resolved),
+                        texts=texts,
+                        imgsz=sam3_imgsz,
+                        half=sam3_half_precision,
+                        device=resolved_device,
+                    )
+
+                    for poly in polygons:
+                        if not poly or len(poly) < 6:  # 至少 3 个点 × 2
+                            continue
+                        # 计算中心点 + 宽高（用于过滤 / 列表展示）
+                        xs = poly[0::2]
+                        ys = poly[1::2]
+                        x_min, x_max = min(xs), max(xs)
+                        y_min, y_max = min(ys), max(ys)
+                        ann_list.append({
+                            "class_id": int(class_id),
+                            "x_center": float((x_min + x_max) / 2),
+                            "y_center": float((y_min + y_max) / 2),
+                            "width": float(x_max - x_min),
+                            "height": float(y_max - y_min),
+                            "points": poly,
+                        })
+
+                # 写入数据库
+                self.save_annotations(db, img.id, ann_list)
+                annotated += 1
+
+                img_elapsed = _time.time() - img_start_ts
+                logger.info(
+                    f"[BatchPreAnnotate] [{idx+1}/{total}] 完成 {image_name_str} "
+                    f"生成{len(ann_list)}个mask 耗时{img_elapsed:.1f}s"
+                )
+
+            except Exception as e:
+                logging.error(f"批量预标注失败: image_id={img.id}, err={e}", exc_info=True)
+                _record_failure(failed_reasons, f"{type(e).__name__}: {str(e)[:120]}", image_name_str, "")
+                failed += 1
+
+            BATCH_PROGRESS[project_id_str]["done"] = annotated + failed
+            BATCH_PROGRESS[project_id_str]["failed"] = failed
+            BATCH_PROGRESS[project_id_str]["low_confidence_count"] = low_conf_count
+            BATCH_PROGRESS[project_id_str]["current_image"] = image_name_str if 'image_name_str' in locals() else ""
+            BATCH_PROGRESS[project_id_str]["failed_reasons"] = failed_reasons
+
+        total_elapsed = _time.time() - start_ts
+        logger.info(
+            f"[BatchPreAnnotate] project={project_id_str} 完成: "
+            f"成功{annotated}/失败{failed} 总耗时{total_elapsed:.1f}s"
+        )
+
+        BATCH_PROGRESS[project_id_str].update({
+            "status": "completed",
+            "annotated": annotated,
+            "failed": failed,
+            "failed_reasons": failed_reasons,
+            "elapsed_seconds": total_elapsed,
+        })
+
+        return {
+            "success": True,
+            "project_id": project_id_str,
+            "total": total,
+            "annotated": annotated,
+            "failed": failed,
+            "failed_reasons": failed_reasons,
+        }
+
+    def _ensure_sam3_semantic_predictor(
+        self,
+        sam3_model_path: str,
+        imgsz: int,
+        half: bool,
+        device: str,
+    ):
+        """
+        构造 SAM3SemanticPredictor（SAM3 文本提示专用接口）。
+
+        Ultralytics 8.4.x 变化：SAM(...).predict(text=...) 走 SAM 2 视觉提示 API，
+        不接受 text 参数（会触发 "text is not a valid YOLO argument"）。
+        SAM3 文本提示必须用 SAM3SemanticPredictor：先 set_image，再传 text。
+
+        注意：每次调用都 new 一个 predictor（set_image 之后状态被修改，不能跨图复用），
+        模型权重由 SAM3SemanticPredictor 自己从 path 加载。
+        """
+        try:
+            from ultralytics.models.sam import SAM3SemanticPredictor
+        except ImportError as e:
+            raise RuntimeError(
+                "当前 Ultralytics 版本不支持 SAM3SemanticPredictor。"
+                "请升级到 ultralytics>=8.3.237（建议 8.4.x 最新版）。"
+            ) from e
+
+        overrides = {
+            "conf": 0.25,
+            "task": "segment",
+            "mode": "predict",
+            "model": sam3_model_path,  # 必须传明确路径，否则 predictor 不知道加载哪个模型
+            "imgsz": [imgsz, imgsz],   # SAM3 强制要求方形 imgsz（tuple/list 且两值相等），predict.py:573
+            "device": device,
+            "verbose": False,
+        }
+        # 8.4.x 把 half 改成 quantize；half=True -> quantize=16 (FP16)
+        if half:
+            overrides["quantize"] = 16
+
+        predictor = SAM3SemanticPredictor(overrides=overrides)
+
+        # 不在构造时调 setup_model——让 set_image 内部懒加载（line 559-560），
+        # 避免 get_model() 内部失败时 self.mean 永远没设的陷阱。
+        # 如果 get_model() 失败（权重加载/clip 缺失等），set_image 内部会再调一次，
+        # 我们在 _sam3_text_predict 里通过 try/except 兜底，不让单图失败打断整个任务。
+
+        return predictor
+
+    def _sam3_text_predict(
+        self,
+        sam_model,
+        image_path: str,
+        texts: List[str],
+        imgsz: int,
+        half: bool,
+        device: str,
+    ) -> List[List[float]]:
+        """
+        调 SAM3 模型对单张图跑文本提示，返回归一化多边形列表 [[x1,y1,x2,y2,...], ...]。
+
+        Ultralytics 8.4.x 关键变化（基于 venv/Lib/site-packages/ultralytics/models/sam/predict.py 源码确认）：
+        - SAM(...).predict(text=...) 失败：model.py:85 的 predict() 不接受 text 参数，
+          会走 BasePredictor 校验并抛 "is not a valid YOLO argument. Arguments received: ['yolo']"。
+        - SAM3SemanticPredictor 是 SAM 3 文本提示的官方接口，但**没有** __call__ 覆盖，
+          所以 predictor(text=...) 也会被 BasePredictor.__call__ 拦截并抛同样错误。
+        - 正确调用是手动三步走：
+            1) predictor.set_image(path)        — 内部 setup_model（设 mean/std）+ 提 features
+            2) predictor.inference(im, text=...) — 用 set_image 后的 features 跑前向
+            3) predictor.postprocess(preds, im, orig_imgs) — 拿到 Results 对象
+        """
+        import torch
+        import numpy as np
+        import cv2
+
+        clean_texts = [t.strip() for t in texts if t and t.strip()]
+        if not clean_texts:
+            return []
+
+        polygons: List[List[float]] = []
+
+        try:
+            # 1) set_image：内部 setup_model（设 mean/std）、setup_source（设 self.dataset）、
+            # 提 features 存到 self.features（dict，含 vision_features 等）
+            # 注意：SAM3SemanticPredictor.set_image (predict.py:559-566) 内部迭代 self.dataset
+            # 但**不**设 self.batch，而 SAM3SemanticPredictor.inference (predict.py:2348) 用
+            # self.batch[1][0].shape[:2]。所以 set_image 之后必须手动 iterate 一次设 self.batch。
+            try:
+                sam_model.set_image(image_path)
+                if not getattr(sam_model, "batch", None):
+                    ds = getattr(sam_model, "dataset", None)
+                    if ds is not None and len(ds) > 0:
+                        for batch in ds:
+                            sam_model.batch = batch
+                            break
+            except Exception as e:
+                raise RuntimeError(
+                    f"set_image('{Path(image_path).name}') 失败: {type(e).__name__}: {e}"
+                ) from e
+
+            # 防御性检查
+            if getattr(sam_model, "model", None) is None:
+                raise RuntimeError(
+                    "predictor.model 未初始化（get_model() 失败？可能 clip 未装或权重格式不兼容）"
+                )
+            if not hasattr(sam_model, "mean") or not hasattr(sam_model, "features"):
+                raise RuntimeError(
+                    "predictor 状态不完整（mean/features 缺失，setup_model 未正确完成）"
+                )
+
+            # 2) inference / postprocess 入参准备
+            if not getattr(sam_model, "batch", None):
+                raise RuntimeError(
+                    f"predictor.batch 仍未初始化（set_image 后 dataset len="
+                    f"{len(sam_model.dataset) if getattr(sam_model, 'dataset', None) else 0}）"
+                )
+            # batch 结构：(paths:list, ims:list, _) —— batch[1] 是 list[HWC BGR numpy]
+            im_bgr = sam_model.batch[1][0]
+            # inference(im, ...) 的 im 参数实际不被使用（self.features 已设），但 _prepare_geometric_prompts
+            # 要 batch[1][0].shape[:2]，所以 im 传 BGR HWC numpy 即可
+            im_for_inference = im_bgr  # 不被实际使用
+
+            # postprocess 第二个参数是 BCHW tensor（letterbox 后），第三个 orig_imgs 也必须是 BCHW tensor
+            # （predict.py:2327 调 convert_torch2numpy_batch → permute(0,2,3,1) → BHWC → 迭代）
+            # 从 BGR HWC numpy → RGB HWC numpy → BCHW tensor
+            im_rgb = im_bgr[..., ::-1]  # BGR → RGB
+            im_tensor = (
+                torch.from_numpy(np.ascontiguousarray(im_rgb))
+                .permute(2, 0, 1)  # HWC → CHW
+                .float()
+                .unsqueeze(0)  # 加 batch 维 → (1, 3, H, W)
+            )
+
+            with torch.no_grad():
+                # inference(im, text) 的 im 参数实际不被使用（self.features 已 set），
+                # 但函数签名要求；用 batch[1][0] (BGR HWC numpy) 满足 _prepare_geometric_prompts 的 shape 访问
+                preds = sam_model.inference(im_for_inference, text=clean_texts)
+                # postprocess 要求 (1, 3, H, W) tensor 作为 im 和 orig_imgs
+                results = sam_model.postprocess(preds, im_tensor, im_tensor)
+        except Exception as e:
+            raise RuntimeError(f"SAM3 text predict failed: {type(e).__name__}: {e}") from e
+
+        if not results:
+            return polygons
+        result = results[0]
+
+        if result.masks is None:
+            return polygons
+
+        # result.orig_shape 是 letterboxed 尺寸（predict.py:2326-2338 用的是 convert_torch2numpy_batch
+        # 后的 BHWC，即 letterbox 后的图），不是原图尺寸。要拿原图尺寸必须自己 cv2.imread。
+        orig_bgr = cv2.imread(str(image_path))
+        if orig_bgr is None:
+            # 图读不出来，兜底用 letterbox 尺寸（结果会错位，但比崩好）
+            h, w = (int(result.orig_shape[0]), int(result.orig_shape[1])) if hasattr(result, "orig_shape") and result.orig_shape is not None else (1024, 1024)
+        else:
+            h, w = orig_bgr.shape[:2]
+
+        masks_tensor = result.masks
+        if hasattr(masks_tensor, "data"):
+            masks_tensor = masks_tensor.data
+
+        polygons = []
+        if hasattr(masks_tensor, "cpu"):
+            masks_data = masks_tensor.cpu().numpy()
+        else:
+            masks_data = np.asarray(masks_tensor)
+
+        for mask in masks_data:
+            if mask.dtype == bool:
+                mask_u8 = (mask.astype(np.uint8)) * 255
+            elif mask.dtype != np.uint8:
+                mask_u8 = (mask * 255).astype(np.uint8)
+            else:
+                mask_u8 = mask
+            # mask 当前是 letterbox 尺寸，必须 resize 到原图尺寸才能正确提取原图空间的多边形
+            if mask_u8.shape[:2] != (h, w):
+                mask_u8 = cv2.resize(mask_u8, (w, h), interpolation=cv2.INTER_NEAREST)
+            contours, _ = cv2.findContours(mask_u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            if not contours:
+                continue
+            c = max(contours, key=cv2.contourArea)
+            if cv2.contourArea(c) < 10:
+                continue
+            epsilon = 0.005 * cv2.arcLength(c, True)
+            approx = cv2.approxPolyDP(c, epsilon, True)
+            if len(approx) < 3:
+                continue
+            poly: List[float] = []
+            for p in approx:
+                poly.extend([float(p[0][0]) / w, float(p[0][1]) / h])
+            polygons.append(poly)
+
+        return polygons

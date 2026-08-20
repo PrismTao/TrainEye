@@ -344,7 +344,7 @@ function authenticatedFetch(url, options = {}) {
     // 添加认证头
     const headers = options.headers || {};
     const authToken = getAuthToken();
-    
+
     if (authToken) {
         headers['Authorization'] = authToken;
     } else {
@@ -352,7 +352,14 @@ function authenticatedFetch(url, options = {}) {
         window.location.href = '/login';
         return Promise.reject(new Error('Not authenticated'));
     }
-    
+
+    // 修复：有 body 但调用方未指定 Content-Type 时，自动补 application/json。
+    // 否则 fetch 默认 Content-Type 是 text/plain;charset=UTF-8，FastAPI 不会解析 body，
+    // Body(...) 字段会拿不到，触发 422 validation error。
+    if (options.body && !headers['Content-Type'] && !headers['content-type']) {
+        headers['Content-Type'] = 'application/json';
+    }
+
     options.headers = headers;
 
     // 滑动续期：token 剩余有效期 < 5 分钟时，先静默刷新再发请求
