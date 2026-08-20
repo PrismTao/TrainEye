@@ -2944,9 +2944,13 @@
                             </select>
                             <div class="form-text" id="batch-pre-annotate-device-hint">检测中...</div>
                         </div>
-                        <div class="col-md-4 mb-3 >
+                        <div class="col-md-4 mb-3">
                             <label class="form-label">半精度（仅 GPU）</label>
-                            <input class="form-check-input" type="checkbox" id="batch-pre-annotate-half">
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" id="batch-pre-annotate-half">
+                                <label class="form-check-label" for="batch-pre-annotate-half" title="FP16，省显存；CPU 推理务必关闭">启用 FP16</label>
+                            </div>
+                            <div class="form-text">CPU 模式下自动禁用</div>
                         </div>
                     </div>
                     <div class="alert alert-info mb-0" role="alert">
