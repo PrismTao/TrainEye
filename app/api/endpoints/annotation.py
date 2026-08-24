@@ -336,6 +336,8 @@ def export_to_dataset(
     project_id: UUID,
     dataset_name: str = Form(...),
     dataset_description: str = Form(""),
+    # 负样本支持：为 True 时零标注的已完成图片也导出，生成空标签文件（YOLO 约定：空标签文件即负样本）
+    include_negatives: bool = Form(False),
     db: Session = Depends(get_db)
 ):
     """将标注项目导出为数据集"""
@@ -344,7 +346,7 @@ def export_to_dataset(
         raise HTTPException(status_code=404, detail="项目未找到")
     
     service = AnnotationService()
-    new_dataset = service.export_to_dataset(db, project_id, dataset_name, dataset_description)
+    new_dataset = service.export_to_dataset(db, project_id, dataset_name, dataset_description, include_negatives)
     return {"message": "导出为数据集成功", "dataset_id": new_dataset.id}
 
 @router.post("/projects/upload-folder")

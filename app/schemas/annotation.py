@@ -142,6 +142,8 @@ class ExportRequest(BaseModel):
     train_ratio: float = 0.7
     val_ratio: float = 0.15
     test_ratio: float = 0.15
+    # 是否导出负样本（零标注图片）：True 时零标注图片会生成空标签文件（YOLO 约定：空标签文件即负样本）
+    include_negatives: bool = False
 
 
 class MergeProjectsRequest(BaseModel):

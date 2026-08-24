@@ -197,6 +197,40 @@
                     </div>
                 </div>
             </div>
+            <!-- LaMa 负样本集配置卡片（新增，位于原有设置卡片之后） -->
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="card-title">LaMa 负样本集配置</h3>
+                    </div>
+                    <div class="card-body">
+                        <form id="lama-config-form" onsubmit="return false;">
+                            <div class="mb-3">
+                                <label for="lama-model-path" class="form-label">LaMa 权重路径</label>
+                                <input type="text" class="form-control" id="lama-model-path" placeholder="请输入 big-lama.pt 的完整路径">
+                                <div class="form-text">手动输入完整路径（torchscript 权重 big-lama.pt）</div>
+                            </div>
+                            <div class="mb-3">
+                                <label for="lama-dilate-kernel" class="form-label">Mask 膨胀核大小</label>
+                                <input type="number" class="form-control" id="lama-dilate-kernel" value="15" min="1" max="99" step="1">
+                                <div class="form-text">默认 15，过小会残留目标物轮廓</div>
+                            </div>
+                            <div class="mb-3">
+                                <label for="lama-device" class="form-label">计算设备</label>
+                                <select class="form-select" id="lama-device">
+                                    <option value="auto" selected>自动（推荐）</option>
+                                    <option value="cpu">CPU（兼容）</option>
+                                </select>
+                                <div class="form-text" id="lama-device-hint">检测中...</div>
+                            </div>
+                            <div class="mt-4">
+                                <button type="button" class="btn btn-primary" id="lama-config-save">保存 LaMa 配置</button>
+                                <div id="lama-config-status" class="mt-2" style="display: none;"></div>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
         </div>
     </template>
 
@@ -2985,6 +3019,136 @@
         </form>
     </template>
 
+    <!-- 生成负样本集（LaMa 抹除）参数弹窗 -->
+    <template id="negative-sample-template">
+        <div class="mb-3">
+            <div class="alert alert-info mb-0" role="alert">
+                <i class="bi bi-info-circle"></i>
+                将用 LaMa 抹除人工标注的目标物并重建背景，产出一个<strong>全新独立数据集</strong>。
+                CPU 推理约 2-3 秒/张（1280x720），大图可能 30 秒以上，整项目可能耗时数小时。
+                <strong>请务必先「预览单张」确认抹除质量，再点「开始批量生成」；也可先填「限制处理数量」小批量试跑。</strong>
+            </div>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-header">
+                <h3 class="card-title">要抹除的类别（可多选）</h3>
+            </div>
+            <div class="card-body">
+                <div class="row g-2" id="negative-sample-class-list"></div>
+            </div>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-header">
+                <h3 class="card-title">抹除模式</h3>
+            </div>
+            <div class="card-body">
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="radio" name="negative-sample-erase-mode" id="negative-sample-mode-full" value="full" checked>
+                    <label class="form-check-label" for="negative-sample-mode-full">完全抹除 → 纯负样本(空标签)</label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="radio" name="negative-sample-erase-mode" id="negative-sample-mode-partial" value="partial">
+                    <label class="form-check-label" for="negative-sample-mode-partial">仅抹除选中类别 → 保留其余标注</label>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-header">
+                <h3 class="card-title">输出数据集</h3>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label for="negative-sample-dataset-name" class="form-label">数据集名称</label>
+                    <input type="text" class="form-control" id="negative-sample-dataset-name" placeholder="请输入新数据集名称" required>
+                    <div class="form-text">必填，且不能与已有数据集重名</div>
+                </div>
+                <div class="mb-0">
+                    <label for="negative-sample-dataset-desc" class="form-label">数据集描述（可选）</label>
+                    <textarea class="form-control" id="negative-sample-dataset-desc" rows="2" placeholder="请输入数据集描述"></textarea>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-3">
+            <div class="card-header">
+                <h3 class="card-title">LaMa 推理参数</h3>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="negative-sample-dilate">Mask 膨胀核</label>
+                        <input type="number" class="form-control" id="negative-sample-dilate" value="15" min="1" max="99" step="1">
+                        <div class="form-text">默认 15</div>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="negative-sample-device">计算设备</label>
+                        <select class="form-select" id="negative-sample-device">
+                            <option value="auto" selected>自动（推荐）</option>
+                            <option value="cpu">CPU（兼容）</option>
+                        </select>
+                        <div class="form-text" id="negative-sample-device-hint">检测中...</div>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="negative-sample-limit">限制处理数量（可选）</label>
+                        <input type="number" class="form-control" id="negative-sample-limit" min="1" step="1" placeholder="留空表示全部">
+                        <div class="form-text">建议先填 5-20 试跑</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card mb-3 d-none" id="negative-sample-preview-card">
+            <div class="card-header">
+                <h3 class="card-title">单张预览（左：Mask　右：修复结果）</h3>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="text-secondary small mb-1">Mask（白色区域将被抹除）</div>
+                        <img id="negative-sample-preview-mask" alt="mask 预览" class="img-fluid border rounded">
+                    </div>
+                    <div class="col-md-6">
+                        <div class="text-secondary small mb-1">LaMa 修复结果</div>
+                        <img id="negative-sample-preview-result" alt="修复结果预览" class="img-fluid border rounded">
+                    </div>
+                </div>
+                <div class="mt-3 small" id="negative-sample-preview-meta"></div>
+            </div>
+        </div>
+
+        <div class="mb-3" id="negative-sample-preview-status" style="display: none;"></div>
+
+        <div class="card mb-3 d-none" id="negative-sample-progress-card">
+            <div class="card-header">
+                <h3 class="card-title">生成进度</h3>
+            </div>
+            <div class="card-body">
+                <div class="mb-2 d-flex justify-content-between">
+                    <span id="negative-sample-progress-text">等待启动...</span>
+                    <span class="text-secondary" id="negative-sample-progress-counts"></span>
+                </div>
+                <div class="progress" style="height: 14px;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated" id="negative-sample-progress-bar" style="width: 0%"></div>
+                </div>
+                <div class="text-secondary small mt-2" id="negative-sample-progress-detail"></div>
+                <div class="mt-3 d-none" id="negative-sample-done-notice"></div>
+            </div>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+            <button type="button" class="btn btn-outline-primary" id="negative-sample-preview-btn">
+                <i class="bi bi-eye"></i> 预览单张
+            </button>
+            <button type="button" class="btn btn-primary" id="negative-sample-start-btn">
+                <i class="bi bi-play-circle"></i> 开始批量生成
+            </button>
+        </div>
+    </template>
+
     <!-- 系统监控页面 -->
     <template id="monitoring-template">
         <div class="page-header d-print-none mb-4">
@@ -3125,6 +3289,9 @@
     <script src="static/js/settings-manager.js"></script>
     <script src="static/js/monitoring.js"></script>
     <script src="static/js/export-models.js"></script>
+    <!-- 负样本集（LaMa 抹除）：设置页配置卡片 + 参数弹窗/进度轮询 -->
+    <script src="static/js/negative-sample.js"></script>
+    <script src="static/js/negative-sample-dialog.js"></script>
 
     <!-- 引入模态框 -->
     <div id="modals-container"></div>

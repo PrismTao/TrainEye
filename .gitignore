@@ -1,5 +1,6 @@
 # 所有说明文档
-*.md
+.codegraph
+.omo
 
 # 开发测试文件
 dev-test/

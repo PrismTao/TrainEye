@@ -596,7 +596,11 @@ class AnnotationService:
         
         try:
             if export_request.format == "yolo":
-                return self._export_yolo_format(db, project, export_dir, export_request)
+                # 透传负样本开关：include_negatives 为 True 时零标注图片也导出（生成空标签文件）
+                return self._export_yolo_format(
+                    db, project, export_dir, export_request,
+                    include_negatives=export_request.include_negatives
+                )
             else:
                 raise HTTPException(
                     status_code=400,
@@ -736,7 +740,8 @@ class AnnotationService:
         db: Session, 
         project: AnnotationProjectModel, 
         export_dir: Path, 
-        export_request: ExportRequest
+        export_request: ExportRequest,
+        include_negatives: bool = False
     ) -> str:
         """导出YOLO格式"""
         # 通过查询获取实际的project数据
@@ -774,7 +779,9 @@ class AnnotationService:
             # 直接使用预加载的标注数据，避免再次查询
             img_annotations_value = actual_img.annotations if actual_img.annotations is not None else []
             img_annotations_value = img_annotations_value if isinstance(img_annotations_value, list) else []
-            if not img_annotations_value:
+            # 负样本支持：include_negatives 为 True 时，零标注图片不跳过，
+            # 继续往下写入一个空的 .txt 标签文件（YOLO 约定：空标签文件表示该图为负样本）
+            if not img_annotations_value and not include_negatives:
                 continue
                 
             # 创建标签文件
@@ -1186,7 +1193,8 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引
         db: Session,
         project_id: UUID,
         dataset_name: str,
-        dataset_description: str
+        dataset_description: str,
+        include_negatives: bool = False
     ):
         """将标注项目导出为数据集"""
         # 获取实际的项目数据
@@ -1225,7 +1233,12 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引
             img_is_completed_value = bool(img_is_completed)
             img_annotations = actual_img.annotations if actual_img.annotations is not None else []
             img_annotations_value = img_annotations if isinstance(img_annotations, list) and len(img_annotations) > 0 else []
-            if img_is_completed_value and img_annotations_value:
+            # 负样本支持：include_negatives 为 True 时，只要图片标注已完成即可导出，
+            # 允许标注为空（下面 _format_annotation_labels 返回空列表，写出空标签文件，即 YOLO 负样本）
+            if include_negatives:
+                if img_is_completed_value:
+                    completed_images.append(actual_img)
+            elif img_is_completed_value and img_annotations_value:
                 completed_images.append(actual_img)
         
         if not completed_images:

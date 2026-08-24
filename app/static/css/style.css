@@ -62,8 +62,10 @@ body {
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
 }
 
-/* 加载动画 */
-.spinner-border {
+/* 加载动画（页面级大号 spinner）
+   注意：必须排除 .spinner-border-sm，否则会覆盖 Tabler 的小尺寸变体，
+   导致按钮内联 spinner 被撑成 3rem，进而把按钮整体撑大。 */
+.spinner-border:not(.spinner-border-sm) {
     width: 3rem;
     height: 3rem;
 }
