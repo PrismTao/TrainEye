@@ -19,6 +19,7 @@ app/static/uploads/*
 app/static/datasets/*
 app/static/models/*
 app/static/results/*
+app/static/sam3/*
 app/static/video_frames/*
 logs/*
 *.log

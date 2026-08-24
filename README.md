@@ -2,7 +2,7 @@
 
 基于 Web 的 YOLO 视觉模型全流程管理平台，覆盖数据标注、数据集管理、模型训练、推理测试、图像/视频处理的一站式工作流。支持目标检测、实例分割、OBB 旋转框、Pose 关键点四类视觉任务，兼容 NVIDIA GPU、华为昇腾 NPU 与 CPU 三种算力后端。
 
-> 本项目由 [Myolotrain](https://gitee.com/rock_kim/Myolotrain) 演进，训练与推理引擎基于 [Ultralytics](https://github.com/ultralytics/ultralytics)（AGPL-3.0）。随后进行了系统性重构，包括但不限于：
+> 本项目由 [Myolotrain](https://gitee.com/rock_kim/Myolotrain)（AGPL-3.0） 演进，训练与推理引擎基于 [Ultralytics](https://github.com/ultralytics/ultralytics)（AGPL-3.0）。随后进行了系统性重构，包括但不限于：
 > - 训练流程与断点续训机制优化
 > - 在线标注与数据集管理能力增强
 > - 推理模块重构，支持对比与后处理算法
@@ -14,8 +14,18 @@
 > - 模型分析增强：FLOPs 计算、瓶颈层分析、ONNX 模型压缩
 > - UI/UX 重新设计，更名为 TrainEye
 >
-> 感谢原作者的开源贡献。
+> 感谢 Myolotrain 原作者与 Ultralytics 团队的开源贡献。
 
+### ⚠️ AGPL-3.0 合规提示
+
+> 本项目为 AGPL-3.0 衍生作品。如您通过网络（含 Web 服务、API 接口）部署和访问本平台，
+> 根据 AGPL-3.0 第 13 条，您必须向通过网络与本项目交互的用户提供完整的对应源代码。
+> 源代码可通过本仓库获取。
+
+### 修改声明
+
+本仓库中标注有 `Modified by 刘涛 on 2026-xx-xx` 的文件为本次演进中修改或新增的文件，
+其余文件版权归各自上游项目作者所有。
 
 
 ## 目录

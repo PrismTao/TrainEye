@@ -138,6 +138,13 @@ class DatasetManager {
                     // 构建数据集名称显示
                     let datasetNameHtml = dataset.name;
 
+                    // 负样本素材集：标签全为空文件，只能被掺入正样本集，
+                    // 自身不可分割（分出的 val 无 GT 框会使 mAP 恒为 0）也不可被掺入
+                    const isNegative = dataset.is_negative === true;
+                    if (isNegative) {
+                        datasetNameHtml += ` <span class="badge bg-purple ms-1" title="负样本素材集：标签全为空文件，用于按 0-10% 掺入正样本数据集以降低误检">负样本</span>`;
+                    }
+
                     // 添加验证状态标识（暂时取消）
                     //if (isValidated) {
                     //    datasetNameHtml += ` <span class="badge bg-success ms-1">已验证</span>`;
@@ -167,7 +174,9 @@ class DatasetManager {
                         <td>${new Date(dataset.created_at).toLocaleString()}</td>
                         <td>
                             <div class="btn-group">
-                                <button class="btn btn-sm btn-info split-dataset-btn" data-id="${dataset.id}">分割数据集</button>
+                                ${isNegative
+                                    ? '<button class="btn btn-sm btn-info" disabled title="负样本素材集不支持分割：标签全为空文件，分出的验证集没有标注框会使 mAP 恒为 0">分割数据集</button>'
+                                    : `<button class="btn btn-sm btn-info split-dataset-btn" data-id="${dataset.id}">分割数据集</button>`}
                                 <button class="btn btn-sm btn-danger delete-dataset" data-id="${dataset.id}">删除</button>
                             </div>
                         </td>

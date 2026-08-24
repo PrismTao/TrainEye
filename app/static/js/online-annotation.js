@@ -185,14 +185,11 @@ class OnlineAnnotation {
             newMergeBtn.addEventListener('click', () => this.showMergeAnnotationProjectsModal());
         }
         
-        const sam3ConfigBtn = document.getElementById('sam3-config-btn');
-        if (sam3ConfigBtn) {
-            // 移除现有事件监听器以避免重复绑定
-            const newSam3Btn = sam3ConfigBtn.cloneNode(true);
-            sam3ConfigBtn.parentNode.replaceChild(newSam3Btn, sam3ConfigBtn);
-            newSam3Btn.addEventListener('click', () => this.showSAM3ConfigModal());
-        }
-        
+        // SAM3 配置已迁移至「设置」页（app/static/js/sam3-settings.js），
+        // 此处的 #sam3-config-btn 已替换为跳转设置页的链接，不再绑定弹窗。
+        // 下方 showSAM3ConfigModal / loadSavedSAM3Config / bindSAM3ConfigEvents /
+        // saveSAM3Config / submitSAM3Config 保留但已无入口，待确认无回归后可整体删除。
+
         const projectSelect = document.getElementById('annotation-project-select');
         if (projectSelect) {
             projectSelect.addEventListener('change', function() {

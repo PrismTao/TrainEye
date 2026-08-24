@@ -1,4 +1,5 @@
 from app.models.dataset import Dataset
+from app.models.negative_blend import NegativeBlend
 from app.models.model import Model
 from app.models.training_task import TrainingTask
 from app.models.detection_task import DetectionTask

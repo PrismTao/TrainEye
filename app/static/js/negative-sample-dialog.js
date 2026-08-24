@@ -252,7 +252,7 @@
             const originalHtml = btn ? btn.innerHTML : '';
             if (btn) {
                 btn.disabled = true;
-                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> 预览中（CPU 可能需 3-30 秒）...';
+                btn.innerHTML = '<i class="bi bi-arrow-clockwise rotating-icon"></i> 预览中（CPU 可能需 3-30 秒）...';
             }
             this.setPreviewMessage('正在查找一张已标注的图片...', 'info');
 
@@ -389,17 +389,18 @@
                 erase_mode: modeEl ? modeEl.value : 'full',
                 dilate_kernel_size: params.dilate_kernel_size,
                 device: params.device,
-                limit: (isNaN(limitRaw) || limitRaw <= 0) ? null : limitRaw
+                limit: (isNaN(limitRaw) || limitRaw <= 0) ? null : limitRaw,
+                overwrite: false
             };
 
             const startBtn = document.getElementById('negative-sample-start-btn');
             if (startBtn) {
                 startBtn.disabled = true;
-                startBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> 启动中...';
+                startBtn.innerHTML = '<i class="bi bi-arrow-clockwise rotating-icon"></i> 启动中...';
             }
 
             try {
-                const resp = await authenticatedFetch(
+                let resp = await authenticatedFetch(
                     `${api()}/negative-sample/projects/${this.currentProject.id}/generate-negatives`,
                     {
                         method: 'POST',
@@ -407,12 +408,38 @@
                         body: JSON.stringify(payload)
                     }
                 );
-                const data = await resp.json().catch(() => ({}));
+                let data = await resp.json().catch(() => ({}));
+
+                // 409 有两种：任务进行中（接上轮询）/ 数据集重名（询问是否覆盖重建）
                 if (resp.status === 409) {
-                    showAlert('该项目已有负样本生成任务进行中', 'warning');
-                    this.pendingDatasetName = datasetName;
-                    this.startPolling();   // 已有任务，直接接上进度
-                    return;
+                    const detail = String(data.detail || '');
+                    if (detail.indexOf('已有负样本生成任务') !== -1) {
+                        showAlert(detail, 'warning');
+                        this.pendingDatasetName = datasetName;
+                        this.startPolling();
+                        return;
+                    }
+                    const agreed = await showConfirm(
+                        `${detail}\n\n覆盖重建会删除旧数据集及其图片，此操作不可恢复。是否继续？`,
+                        '数据集名称重复'
+                    );
+                    if (!agreed) {
+                        if (startBtn) {
+                            startBtn.disabled = false;
+                            startBtn.innerHTML = '<i class="bi bi-play-circle"></i> 开始批量生成';
+                        }
+                        return;
+                    }
+                    payload.overwrite = true;
+                    resp = await authenticatedFetch(
+                        `${api()}/negative-sample/projects/${this.currentProject.id}/generate-negatives`,
+                        {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload)
+                        }
+                    );
+                    data = await resp.json().catch(() => ({}));
                 }
                 if (!resp.ok) throw new Error(data.detail || '启动失败');
 

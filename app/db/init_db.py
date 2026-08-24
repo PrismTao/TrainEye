@@ -13,6 +13,52 @@ from app.models import Dataset, Model, TrainingTask, DetectionTask, AnnotationPr
 
 logger = logging.getLogger(__name__)
 
+
+def _backfill_is_negative(conn):
+    """
+    存量数据回填 is_negative：仅在首次添加该列时执行一次。
+
+    判定依据是磁盘实际内容而非数据集名称 —— 负样本素材集的特征是
+    train 标签目录下所有 .txt 都是空文件（YOLO 的 background image 约定），
+    且没有 val/test 分片。靠名字含「负样本」来猜会误判用户自己命名的正常数据集。
+    """
+    from pathlib import Path
+
+    try:
+        rows = conn.execute(text("SELECT id, name, path FROM datasets")).fetchall()
+    except Exception as e:  # noqa: BLE001 - 回填失败不能阻断启动
+        logger.warning(f"is_negative 回填跳过（读取数据集失败）: {e}")
+        return
+
+    marked = 0
+    for row in rows:
+        ds_id, name, path = row[0], row[1], row[2]
+        try:
+            root = Path(str(path or ""))
+            labels_dir = root / "train" / "labels"
+            if not labels_dir.exists():
+                continue
+            txts = [p for p in labels_dir.iterdir() if p.is_file() and p.suffix.lower() == ".txt"]
+            if not txts:
+                continue
+            # 全部标签为空 => 负样本素材集
+            all_empty = all(p.stat().st_size == 0 for p in txts)
+            has_val = (root / "val" / "images").exists() and any(
+                (root / "val" / "images").iterdir()
+            )
+            if all_empty and not has_val:
+                conn.execute(
+                    text("UPDATE datasets SET is_negative = TRUE WHERE id = :i"), {"i": ds_id}
+                )
+                marked += 1
+                logger.info(f"is_negative 回填：数据集「{name}」标记为负样本素材集")
+        except Exception as e:  # noqa: BLE001 - 单个数据集异常不影响其它
+            logger.warning(f"is_negative 回填跳过「{name}」: {e}")
+    if marked:
+        conn.commit()
+    logger.info(f"is_negative 回填完成：共标记 {marked} 个负样本素材集")
+
+
 def create_initial_admin():
     """创建初始管理员用户"""
     db = SessionLocal()
@@ -388,6 +434,23 @@ def init_db():
                     """))
                     conn.commit()
                     logger.info("Added test_count column to datasets table")
+
+                # 检查 is_negative 列是否存在（负样本素材集标识）
+                result = conn.execute(text("""
+                    SELECT column_name
+                    FROM information_schema.columns
+                    WHERE table_name = 'datasets' AND column_name = 'is_negative'
+                """))
+                column_exists = result.fetchone()
+                if not column_exists:
+                    logger.info("Adding is_negative column to datasets table")
+                    conn.execute(text("""
+                        ALTER TABLE datasets
+                        ADD COLUMN is_negative BOOLEAN DEFAULT FALSE
+                    """))
+                    conn.commit()
+                    logger.info("Added is_negative column to datasets table")
+                    _backfill_is_negative(conn)
 
         # 检查并添加 owner_id 列到业务表
         business_tables = ['datasets', 'models', 'training_tasks', 'detection_tasks', 'annotation_projects']

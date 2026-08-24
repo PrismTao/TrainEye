@@ -14,9 +14,20 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_current_active_user
 from app.db.session import SessionLocal, get_db
 from app.models.annotation import AnnotationProject as AnnotationProjectModel
 from app.models.annotation import ImageAnnotation as ImageAnnotationModel
+from app.models.user import User
+from app.crud.crud_dataset import dataset
+from app.crud.crud_training_task import training_task
+from app.services.negative_sample_blend import (
+    BlendRequest,
+    blend_negatives,
+    list_blends,
+    plan_revert,
+    revert_blend,
+)
 from app.services.negative_sample_preview import (
     PreviewOptions,
     normalize_device,
@@ -26,6 +37,7 @@ from app.services.negative_sample_service import (
     ERASE_MODES,
     NEGATIVE_PROGRESS,
     NegativeSampleRequest,
+    describe_existing_dataset,
     generate_negative_dataset,
     load_lama_config,
     save_lama_config,
@@ -171,9 +183,16 @@ def start_generate_negatives(
     dilate_kernel_size: int = Body(15),
     device: str = Body("auto"),
     limit: Optional[int] = Body(None),
+    overwrite: bool = Body(False),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
 ) -> Dict[str, Any]:
-    """启动负样本数据集生成任务（异步，立即返回；前端轮询进度接口）。"""
+    """
+    启动负样本数据集生成任务（异步，立即返回；前端轮询进度接口）。
+
+    需要 current_user 以获取 owner_id（路由级鉴权不注入 current_user，故显式声明依赖）。
+    重名在此同步返回 409 —— 任务一旦转入后台，报错就传不回前端了。
+    """
     project_key = str(project_id)
     if (NEGATIVE_PROGRESS.get(project_key) or {}).get("status") == "running":
         raise HTTPException(status_code=409, detail="该项目已有负样本生成任务进行中")
@@ -185,6 +204,12 @@ def start_generate_negatives(
     )
     _validate_batch_params(project, class_ids, erase_mode, dataset_name)
 
+    # 同步重名检查：未确认覆盖时返回 409 + 可读详情，供前端弹二次确认框
+    if not overwrite:
+        existing = dataset.get_by_name(db, name=dataset_name.strip())
+        if existing:
+            raise HTTPException(status_code=409, detail=describe_existing_dataset(existing))
+
     resolved_request = NegativeSampleRequest(
         project_id=project_id,
         class_ids=list(class_ids),
@@ -194,6 +219,8 @@ def start_generate_negatives(
         dilate_kernel_size=dilate_kernel_size,
         device=normalize_device(device),
         limit=limit,
+        overwrite=overwrite,
+        owner_id=current_user.id,
     )
     background_tasks.add_task(_run_generate_negatives, request=resolved_request)
 
@@ -235,3 +262,94 @@ def get_generate_negatives_progress(project_id: UUID) -> Dict[str, Any]:
         round(elapsed / done * (total - done), 1) if done > 0 and total > done else 0.0
     )
     return payload
+
+
+# ---------------------------------------------------------------------------
+# 负样本掺入（blend）—— 把负样本素材集原地追加进正样本数据集的 train 分片
+# ---------------------------------------------------------------------------
+
+
+@router.post("/blend")
+def blend_negatives_endpoint(
+    target_dataset_id: str = Body(...),
+    negative_dataset_id: str = Body(...),
+    count: Optional[int] = Body(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+) -> Dict[str, Any]:
+    """
+    把负样本掺入目标数据集的 train 分片（原地追加，留台账可撤销）。
+
+    只掺 train：空标签进 val 会使 mAP 恒为 0，且破坏与历史训练的可比性。
+    目标数据集已被训练任务引用时不拦截，仅在响应里给出可比性警告。
+    """
+    result = blend_negatives(db, BlendRequest(
+        target_dataset_id=target_dataset_id,
+        negative_dataset_id=negative_dataset_id,
+        count=count,
+        owner_id=current_user.id,
+    ))
+
+    warnings = list(result.warnings)
+    referencing = (
+        db.query(training_task.model)
+        .filter(training_task.model.dataset_id == target_dataset_id)
+        .all()
+    )
+    if referencing:
+        warnings.append(
+            f"该数据集已被 {len(referencing)} 个训练任务引用，掺入后这些任务的数据基础已改变，"
+            f"其历史 mAP 与后续训练不再严格可比。"
+        )
+
+    return {
+        "success": True,
+        "blend_id": result.blend_id,
+        "blended_count": result.blended_count,
+        "skipped_count": len(result.skipped),
+        "skipped_files": result.skipped,
+        "train_count": result.train_count,
+        "ratio": result.ratio,
+        "ratio_percent": round(result.ratio * 100, 2),
+        "referencing_task_count": len(referencing),
+        "warnings": warnings,
+        "message": (
+            f"已掺入 {result.blended_count} 张负样本，"
+            f"占训练集 {result.ratio * 100:.2f}%（train={result.train_count}）"
+        ),
+    }
+
+
+@router.get("/blends")
+def list_blends_endpoint(
+    target_dataset_id: str,
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """列出某数据集的负样本掺入台账（含已撤销记录，供追溯）。"""
+    records = list_blends(db, target_dataset_id)
+    return {
+        "target_dataset_id": target_dataset_id,
+        "total": len(records),
+        "active_count": sum(1 for r in records if r["status"] == "active"),
+        "blends": records,
+    }
+
+
+@router.post("/blend/{blend_id}/revert")
+def revert_blend_endpoint(
+    blend_id: str,
+    dry_run: bool = Body(True, embed=True),
+    db: Session = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    撤销掺入。两步走：先 dry_run=true 拿预览清单，用户确认后再 dry_run=false 真删。
+
+    预览会区分「台账内仍在原位」与「已被数据集分割搬到其它分片的遗留负样本」，
+    后者按统一 `_neg` 后缀识别并配对删除标签。
+    """
+    if dry_run:
+        plan = plan_revert(db, blend_id)
+        plan["dry_run"] = True
+        return plan
+    return revert_blend(db, blend_id)
+

@@ -74,17 +74,37 @@ def create_dataset_dirs(dataset_dir: Path) -> Tuple[Path, Path]:
     return images_dir, labels_dir
 
 
-def write_dataset_meta(dataset_dir: Path, classes: List[str]) -> None:
-    """写 classes.txt 与 dataset.yaml（train/val/test 全指向 train/images）。"""
+def write_dataset_meta(dataset_dir: Path, classes: List[str], erase_mode: str = "full") -> None:
+    """
+    写 classes.txt 与 dataset.yaml。
+
+    full 模式产出的是纯负样本（全部标签为空文件），**不可单独用于训练**：
+    验证集里没有任何 GT 框会导致 mAP 恒为 0。故 val/test 不指向 train/images，
+    并在 yaml 头部写明用途，避免被误选为训练数据源。
+    正确用法是按 0-10% 比例掺入正样本数据集的 train 分片
+    （Ultralytics 官方建议，COCO 参考值为 1%）。
+    """
     with open(dataset_dir / "classes.txt", "w", encoding="utf-8") as f:
         for cls in classes:
             f.write(f"{cls}\n")
 
-    yaml_content = f"""path: {str(dataset_dir)}
-train: train/images
-val: train/images
-test: train/images
+    if erase_mode == "full":
+        header = (
+            "# ⚠ 负样本素材集（background images）：全部标签为空文件，不可单独训练。\n"
+            "# 用途：按 0-10% 比例掺入正样本数据集的 train 分片以降低误检（FP）。\n"
+            "# 参考：https://docs.ultralytics.com/yolov5/tutorials/tips-for-best-training-results/\n"
+            "# 未设置 val/test —— 空标签验证集会使 mAP 恒为 0。\n"
+        )
+        splits = "train: train/images\n"
+    else:
+        header = (
+            "# 负样本集（partial 模式）：目标类别已抹除，保留其余类别标注。\n"
+        )
+        splits = "train: train/images\nval: train/images\n"
 
+    yaml_content = f"""{header}
+path: {str(dataset_dir)}
+{splits}
 # 任务类型: detection, segment, classify, pose, obb
 task: segmentation
 

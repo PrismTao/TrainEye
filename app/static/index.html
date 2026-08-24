@@ -231,6 +231,46 @@
                     </div>
                 </div>
             </div>
+            <!-- SAM3 配置卡片（自在线标注页迁移至此，统一在设置页管理模型权重） -->
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header">
+                        <h3 class="card-title">SAM3 分割模型配置</h3>
+                    </div>
+                    <div class="card-body">
+                        <form id="sam3-settings-form" onsubmit="return false;">
+                            <div class="mb-3">
+                                <label for="sam3-settings-model-path" class="form-label">SAM3 模型路径</label>
+                                <input type="text" class="form-control" id="sam3-settings-model-path" placeholder="请输入 SAM3 模型文件的完整路径">
+                                <div class="form-text">手动输入完整路径；配置后「在线标注」的 SAM3 辅助分割与批量预标注方可使用</div>
+                            </div>
+                            <div class="mb-3">
+                                <label for="sam3-settings-imgsz" class="form-label">推理图像尺寸</label>
+                                <input type="number" class="form-control" id="sam3-settings-imgsz" value="1024" min="0" max="2048" step="32">
+                                <div class="form-text">图像推理时的尺寸，默认 1024</div>
+                            </div>
+                            <div class="mb-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="sam3-settings-half-precision">
+                                    <label class="form-check-label" for="sam3-settings-half-precision">启用半精度推理</label>
+                                </div>
+                                <div class="form-text">勾选后使用 FP16 半精度推理，提升速度但可能略微降低精度</div>
+                            </div>
+                            <div id="sam3-settings-validation" class="alert" style="display: none;">
+                                <div class="validation-message"></div>
+                            </div>
+                            <div class="mt-4">
+                                <div class="btn-list">
+                                    <button type="button" class="btn btn-outline-secondary" id="sam3-settings-validate">验证模型配置</button>
+                                    <button type="button" class="btn btn-primary" id="sam3-settings-save">保存 SAM3 配置</button>
+                                </div>
+                                <div class="form-text mt-2">建议先验证模型路径有效，再保存配置</div>
+                                <div id="sam3-settings-status" class="mt-2" style="display: none;"></div>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
         </div>
     </template>
 
@@ -2428,9 +2468,6 @@
                         <button class="btn btn-outline-primary" id="merge-annotation-projects-btn">
                             <i class="bi bi-intersect me-1"></i>合并标注项目
                         </button>
-                        <button class="btn btn-outline-secondary" id="sam3-config-btn">
-                            <i class="bi bi-sliders me-1"></i>SAM3配置
-                        </button>
                     </div>
                 </div>
             </div>
@@ -3292,6 +3329,10 @@
     <!-- 负样本集（LaMa 抹除）：设置页配置卡片 + 参数弹窗/进度轮询 -->
     <script src="static/js/negative-sample.js"></script>
     <script src="static/js/negative-sample-dialog.js"></script>
+    <!-- 负样本掺入：数据集管理页行内入口 + 掺入弹窗 + 台账/撤销 -->
+    <script src="static/js/negative-blend.js"></script>
+    <!-- SAM3 模型配置（自在线标注页迁移至设置页） -->
+    <script src="static/js/sam3-settings.js"></script>
 
     <!-- 引入模态框 -->
     <div id="modals-container"></div>

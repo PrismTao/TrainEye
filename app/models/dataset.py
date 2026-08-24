@@ -23,6 +23,8 @@ class Dataset(Base):
     train_count = Column(Integer, default=0)  # 训练集图像数量
     val_count = Column(Integer, default=0)    # 验证集图像数量
     test_count = Column(Integer, default=0)   # 测试集图像数量
+    # 负样本素材集标识：标签全为空文件，只能被掺入正样本集，不能自身被分割或被掺入
+    is_negative = Column(Boolean, default=False)
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     
     # 关联关系

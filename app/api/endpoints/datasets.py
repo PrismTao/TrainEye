@@ -268,6 +268,31 @@ def split_dataset_endpoint(
     # 获取数据集
     db_dataset = dataset_service.get_dataset(db, dataset_id=dataset_id)
 
+    # 负样本素材集不可分割：标签全为空文件，分出去的 val/test 没有任何 GT 框，
+    # 会使 mAP 恒为 0。它的正确用法是被掺入正样本数据集的 train 分片。
+    if getattr(db_dataset, "is_negative", False):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"「{db_dataset.name}」是负样本素材集，不支持分割。"
+                f"负样本标签全为空文件，分割出的验证集没有任何标注框，会使 mAP 恒为 0。"
+                f"请改用「掺入负样本」把它按 0-10% 比例加入正样本数据集的训练集。"
+            ),
+        )
+
+    # 掺过负样本的数据集分割后，负样本会被随机打散进 val/test（from_train 用 random.sample，
+    # redistribute 会清空重排），空标签验证图拉低 mAP 且破坏与历史训练的可比性
+    from app.crud.crud_negative_blend import negative_blend as _blend_crud
+    blend_records = _blend_crud.get_by_target(db, target_dataset_id=dataset_id, only_active=True)
+    split_warnings = []
+    if blend_records:
+        blended_total = sum(r.image_count or 0 for r in blend_records)
+        split_warnings.append(
+            f"该数据集含 {blended_total} 张掺入的负样本（来自 {len(blend_records)} 个负样本集）。"
+            f"分割会将其随机打散到 val/test —— 负样本标签为空，进入验证集会拉低 mAP，"
+            f"并破坏与历史训练的可比性。建议先撤销掺入，分割完成后再重新掺入。"
+        )
+
     # 执行分割
     result = dataset_service.split_dataset(
         Path(db_dataset.path),
@@ -286,7 +311,8 @@ def split_dataset_endpoint(
     return {
         "success": True,
         "message": "数据集分割成功",
-        "result": result
+        "result": result,
+        "warnings": split_warnings
     }
 
 @router.delete("/{dataset_id}", response_model=Dataset)

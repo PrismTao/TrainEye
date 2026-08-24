@@ -163,7 +163,7 @@
             const originalHtml = saveBtn ? saveBtn.innerHTML : '';
             if (saveBtn) {
                 saveBtn.disabled = true;
-                saveBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> 保存中...';
+                saveBtn.innerHTML = '<i class="bi bi-arrow-clockwise rotating-icon"></i> 保存中...';
             }
             try {
                 const resp = await authenticatedFetch(`${nsApi()}/negative-sample/config`, {

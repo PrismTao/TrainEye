@@ -1,0 +1,441 @@
+# 08. 在线标注全流程
+
+> 覆盖文件：`app/static/js/online-annotation.js`（2076 行，标注项目管理页）、`app/static/js/annotation.js`（4036 行，标注工作台核心）、`app/static/annotation.html`（313 行，标注工作台页面）、`app/static/index.html`（`annotation-template` 项目列表模板 + 创建项目模板）、`app/static/js/segmentation-tool.js`（498 行）、`obb-tool.js`（434 行）、`keypoints-tool.js`（938 行）、`sam3-tool.js`（678 行）、`app/api/endpoints/annotation.py`（754 行，路由）、`app/services/annotation_service.py`（2464 行，核心服务）、`app/models/annotation.py`（44 行）、`app/schemas/annotation.py`（151 行）、`app/crud/crud_annotation.py`（76 行）。
+>
+> 阅读前提：本篇是**数据链路的枢纽篇**——把 04 篇（数据集）、05 篇（模型）、07 篇（检测）串起来。标注让「模型检测出的框」变成**人可以手工修正的 YOLO 标注数据**，再倒回数据集去训练新模型。请确保已读过 01、05 篇（登录与模型管理）。
+>
+> ⚠️ 本篇体量是 13 篇里最大的：`annotation.js` 单文件 4036 行。我会**只逐行讲主链路**（创建项目 → 进工作台 → 画框 → 保存 → AI 辅助 → 导出数据集），画布细节（拖动 / 缩放 / 关键点交互）按"整体结构 + 关键函数"讲清，不逐行。另外 `annotation-manager.js` / `annotation-canvas.js` / `annotation-shortcuts.js`（531+360+173 = 1064 行）是**未接线的遗留文件**，本篇末尾专门说明。
+
+---
+
+## 一、功能总览
+
+| 环节 | 谁 | 做什么 | 关键文件 |
+|---|---|---|---|
+| 项目管理页 | `online-annotation.js` | 列出标注项目，创建（数据集/目录/ZIP）、扫描、导出、合并、删除、扩充数据 | `online-annotation.js` |
+| 标注工作台 | `annotation.html` → `annotation.js` | 打开一个项目 → 选图 → 用 5 种工具在 canvas 上画框/分割/旋转框/关键点 → 保存成 YOLO JSON | `annotation.js` |
+| 分工具 | `segmentation-tool.js` / `obb-tool.js` / `keypoints-tool.js` / `sam3-tool.js` | 每种标注类型的绘制交互 | 各自入口类 |
+| 后端路由 | `annotation.py` | CRUD / 扫描 / 导出 / AI 标注 / 合并 / 扩充 全接口 | `annotation.py` |
+| 核心服务 | `annotation_service.py` | 建项目+解压 ZIP+扫图、自动标注（YOLO/SAM3）、导出、合并、扩数据 | `annotation_service.py` |
+| 数据层 | `models/annotation.py` 等 | `annotation_projects`（项目）+ `image_annotations`（每图标注）两表 | 44 行 |
+
+**这一篇解决的业务问题**：训练模型前，人要先有一批**打了框的图**。TrainEye 把它做成浏览器里的"Photoshop 式标注工具"——哪怕模型检测得不错，人还是要逐张/逐刀精标，而 AI 自动标注（`auto_annotate_image`）能把模型能力**倒流**给标注环节，省掉重复劳动。这是整个 TrainEye 六个业务模块里最重的一个前端。
+
+---
+
+## 二、前端·项目管理页：app/static/js/online-annotation.js（2076 行）
+
+### 2.1 结构总览（1~2071 行）
+
+`OnlineAnnotation` 单类单实例。核心方法清单：
+
+| 行 | 方法 | 干什么 |
+|---|---|---|
+| 3 | `constructor()` | 存排序状态；DOM ready 后 `init()` |
+| 17 | `init()` | 若页面有表格可再 `loadAnnotationPage()`（防在非标注页误初始化） |
+| 28 | `loadAnnotationPage()` | 列表 + 事件绑定两连 |
+| 39 | `loadAnnotationProjects()` | **项目列表**渲染（每行 8 列+操作按钮，逐行再拉 stats） |
+| 171 | `bindAnnotationEvents()` | 创建 / 合并 / SAM3 配置 三按钮 |
+| 514 | `showCreateAnnotationProjectModal()` | 创建项目弹窗（模板注入） |
+| 920 | `submitCreateAnnotationProject()` | 组装请求，按图片来源走两条路 |
+| 988 | `createProjectWithImageUpload()` | ZIP 上传创建（XHR 带进度条）→ POST `/projects/upload` |
+| 1088 | `createProjectWithExistingImages()` | 数据集/目录创建 → POST `/projects/` 或 `/projects/from-directory` |
+| 1219 | `scanProjectImages()` | 重新扫描图片目录 |
+| 1250 | `exportAnnotations()` | 导出 YOLO ZIP（Blob 下载） |
+| 1315 | `deleteAnnotationProject()` | 删除项目 |
+| 1340 | `exportToDataset()` | 标注 → 数据集（倒回训练环节） |
+| 1536 | `showMergeAnnotationProjectsModal()` | 合并弹窗 |
+| 1823 | `submitMergeAnnotationProjects()` | 合并请求 |
+| 1931 | `showExpandDataModal()` | 扩充数据弹窗 |
+| 2071 | 尾部 | `window.onlineAnnotation = new OnlineAnnotation()` 全局挂载 |
+| 2074 | 尾部 | `module.exports` 兼容 Node 测试 |
+
+> **双入口注意**：项目列表页（`index.html` 的 `annotation-template`）由 `main.js` 页面切换时调用 `window.onlineAnnotation.loadAnnotationPage()`（`main.js:683`）；而**真正动手画框**是点击表格里"开始标注"——它打开**另一个独立页面** `/static/annotation.html?project_id=xxx`（新标签页），由下面第三章的工作台负责。两个前端谁都不等谁。
+
+### 2.2 项目列表 `loadAnnotationProjects()`（39~168 行）
+
+```javascript
+46: authenticatedFetch(`${API_URL}/annotation/projects/`)
+47:     .then(response => response.json())
+48:     .then(projects => {
+...
+62:     projects.forEach(project => {
+63:         const row = document.createElement('tr');
+...
+84:         authenticatedFetch(`${API_URL}/annotation/projects/${project.id}/stats`)
+85:             .then(response => response.json())
+86:             .then(stats => {
+```
+- 外层一个请求拿项目**列表**；内层**每行一个请求**拿 `/stats`（图片总数/已完成数/进度%）。
+- 行渲染 8 列：名称、描述、类型徽章、类别数、图片总数、已完成、进度条、状态（未开始/进行中/已完成）+ 第 9 列**操作按钮**（开始标注 / 扫描图片 / 导出标注 / 导出为数据集 / 扩充数据 / 删除）。
+- "开始标注"是个 `<a href="/static/annotation.html?project_id=xxx" target="_blank">`——**这就是工作台的入口**。
+- 状态徽章（96~102）：`completed == total → 已完成(绿)`、`>0 → 进行中(黄)`、否则未开始（灰）。
+- 每个操作按钮都用内联 `onclick="onlineAnnotation.xxx('${id}')"` 直接调全局单例。
+
+### 2.3 创建标注项目（514~1086 行）—— 三种图片来源
+
+`submitCreateAnnotationProject()`（920）先收集表单：名称、类型（detection/segmentation/obb/pose，`annotation-project-type` 下拉）、图片来源单选（`dataset` / `directory` / `upload`）、`import-original-annotations` 开关。然后**分支**：
+
+1. **上传 ZIP**（976~986）：校验选了 zip → `createProjectWithImageUpload()`（988）：
+   - Form: `name/description/project_type/classes(JSON 字符串)/class_keypoints(JSON)/import_original_annotations/images_zip(file)`;
+   - 用 `XMLHttpRequest` 而非 fetch——**为了上传进度条**（`xhr.upload.onprogress` 1017）；请求 `POST ${API_URL}/annotation/projects/upload`；
+   - `onload` 里若 200/201 → 关弹窗、刷新列表、拼提示（含 `import_result` 统计：图片数/匹配数/解析出的类名/错误数，1044~1061）。
+- **数据集/目录**（1088）：非 upload 走 `createProjectWithExistingImages()`——
+  - `imageSource === 'dataset'`：`{dataset_id}` → `POST /projects/`；
+  - `imageSource === 'directory'`：`{name, classes, image_directory}` → `POST /projects/from-directory`；
+  - 用 `authenticatedFetch` + JSON。
+
+> 关键点项目（`project_type === 'pose'`）：921 行起强制走 `getClassKeypointsData()` 收集「类别名 + 关键点数量 + 关键点名」结构（对象数组），POST 里带 `class_keypoints` JSON——这是给 `annotation_service` 构造 `class_keypoints` 映射表用的。
+
+### 2.4 其他管理操作（1219~2066 行）
+
+- **扫描**（1219）：`POST /projects/{id}/scan` → 刷新列表。下次打开工作台会看到新图。
+- **导出**（1250）：`POST /projects/{id}/export` body `{format:'yolo', include_images:true, split_data:false}` → 收到 zip 用 Blob 下载（`a.download` 1287~1296）。
+- **导出为数据集**（1340）：弹窗填名称/描述 → `POST /projects/{id}/export-to-dataset`（multipart）→ 后端建数据集并归训练。
+- **合并**（1536~1929）：先 `loadProjectsForMerge`（1569）拉全部项目 → 选择的**类别必须全部相同**才可合并（`validateProjectSelection` 1690 类型不一致直接禁用按钮）；提交 `{target_project_name, source_project_ids[], delete_source_projects, duplicate_handling}` → `POST /merge-projects`。
+- **扩充数据**（1931~2066）：上传 zip + 是否保留原标注 → `POST /projects/{id}/expand-data`（XHR 进度条）。
+
+### 2.5 两个附带的判定
+
+- `getProjectTypeText`（1463）：把 `detection/segmentation/obb/pose` 译为中文。
+- `loadDatasetOptionsForAnnotation`（1171）、SAM3 配置（207~511）都是外挂，不影响主链路。
+
+---
+
+## 三、前端：标注工作台 annotation.html + annotation.js（4036 行）
+
+### 3.1 页面结构 annotation.html（313 行）
+
+打开时是独立页面，静态加载 `segmentation-tool.js`/`obb-tool.js`/`keypoints-tool.js`/`annotation.js` + `bootstrap`/`tabler` + `auth-utils`/`alert-util`（304~311）；`sam3-tool.js` 是 `annotation.js` 在 `loadSAM3Tool()`（112）里**动态 `<script>` 注入**的，不在 HTML 里。
+
+布局核心：
+- **左侧栏**：项目信息卡、进度卡、类别列表 `#class-list`（点击选当前类别）、当前标注列表 `#annotation-list`、清除全部按钮；
+- **中间**：工具栏 `#tool-selector`（box/segment/obb/pose 工具按钮，以及 SAM3 的按钮）、尺寸说明区、**画布** `<canvas id="annotation-canvas">`（222）、放大缩小重置；
+- **右侧**：批量操作（AI 自动标注 `#ai-auto-annotate` / 停止 / 一键完成）、图片列表 `#image-list`（搜索 + 完成/标注 4 个筛选）、上下张导航浮层。
+
+```typescript
+关键 id 映射：save-annotation / mark-completed / mark-all-completed / clear-all 等操作按钮（setupEventListeners 266~278 全部绑定）。
+```
+
+### 3.2 类结构与初始化（1~143 行）
+
+```javascript
+2: class AnnotationTool {
+3:     constructor() {
+4:         this.canvas = document.getElementById('annotation-canvas');
+...
+65:         this.currentTool = 'box';   // box/segment/obb/keypoints/sam3
+...
+102:         this.init();                 // → setupEventListeners + loadProject
+103:         this.loadSAM3Tool();         // 动态注入 sam3-tool.js
+```
+
+- 构造函数一口气建好**三个分工具实例**：`SegmentationTool(this)`/`OBBTool(this)`/`KeypointsTool(this)`（57~61），`sam3Tool` 置空懒加载（63，112~143 动态 `<script>` 注入）——工具类都持有 `this.annotationTool` 反向引用，画图时统一走工作台 canvas。
+- 102~103：`this.init()` + `this.loadSAM3Tool()`；`init()`（106~109）→ `setupEventListeners()` + `loadProject()`。
+- `setupEventListeners()`（254~341）：画布 `mousedown/mousemove/mouseup/click/dblclick/wheel` 六个事件 + 保存/标记/清除好类操作按钮 + 图片前后翻 + 放大/缩小/重置 + 4 个筛选按钮 + 全局 `keydown/keyup`（快捷键）+ 图片搜索框。
+
+### 3.3 加载项目 `loadProject()`（1259~1313）
+
+```javascript
+1260: const urlParams = new URLSearchParams(window.location.search);
+1261: this.projectId = urlParams.get('project_id');
+...
+1270: const response = await authenticatedFetch(`/api/annotation/projects/${this.projectId}`);
+1271: this.projectData = await response.json();
+1273:  this.updateProjectInfo();
+1274:  this.loadClasses();
+1275:  await this.loadImages();
+1276:  await this.loadProjectStats();
+1277:  await this.loadAvailableModels();
+```
+- 从 URL `?project_id=` 取 id（这就是列表页"开始标注"链接带的东西）；
+- 五连读：项目信息 → 类别列表 → 图片列表（大 up to 10000）→ 项目统计 → 可用模型（AI 标注用）；
+- 姿态项目（1283~1285）会把 `class_keypoints` 配置塞给 `keypointsTool`；
+- 实例分割项目（1288~1308）追加 SAM3 按钮 + 隐藏无关工具。
+
+### 3.4 图片加载 `loadImages()` / `loadImage()` / `resizeCanvas()`（1406/1547/1672）
+
+- `loadImages()`：`GET /projects/{id}/images?limit=10000` → `imageList` → 调 `updateImageList()` → 有图就 `loadImage(0)`（第一张）。
+- `loadImage(index)`（1547）：换图前**重置三个分工具的 isDrawing/dragging 状态**（1551~1571）防脏；若上一张有标注且未标完成，**自动 `PUT is_completed:true`**（1581~1623，这就是"看完自动标完成"的心机）；再 `new Image()` 设 `src = /api/annotation/projects/{id}/images/{imgId}/file`（带鉴权 token）→ onload 后 `resizeCanvas()` → 延时 0 `loadAnnotations()` + `redraw()`。
+- `resizeCanvas()`：按屏幕/窗口/预留 300px 算最大尺寸，**等比缩放画布**，重置 `scale=1、offset=0`。
+
+### 3.5 加载已存标注 `loadAnnotations()`（1719~1896）
+
+把后端存的 JSON 交给各工具内存：
+- **实例分割**：判点是归一化（值∈[0,1]）还是像素坐标，二维数组/一维拍平两种格式都认（canonical→`points` 嵌套列表）；
+- **OBB / 关键点 / 框**：直接剥离 `angle/keypoints` 字段。
+> 换算主题：**画布存像素、数据库存 0-1 归一化**。所有读写路径在做这套换算（见 3.6/3.7）。
+
+### 3.6 保存标注 `saveAnnotation()` / `performSave()`（1898~2155）—— 数据出口
+
+```javascript
+1898: async saveAnnotation() {
+1899:     // 防抖：若已有定时器，则推迟再存
+1900:     if (this.debounceTimer) { ... return; }   // 500ms 内再次保存 → 合并进下一次
+1912:     await this.performSave();
+```
+
+`performSave()`（1923）把 `this.annotations`（画布坐标）**整体换算成 YOLO JSON**并 `PUT`：
+1. **分割**：像素 → 归一化，且补算 `x_center/y_center/width/height`（包围盒）；
+2. **关键点**：`{x,y,v}` 数组 → 归一化 + 可见性；
+3. **旋转框**：含 `angle`。
+4. **默认矩形框**：中心/宽/高归一化。
+
+```javascript
+2131: const response = await authenticatedFetch(`/api/annotation/images/${this.currentImageData.id}`, {
+2132:     method: 'PUT',
+...
+2136:     body: JSON.stringify({ annotations: yoloAnnotations })
+2139: });
+```
+- 保存成功后 `currentImageData.annotations = yoloAnnotations` 并刷新列表（2142~2144）。注意 body **只带 `annotations`，不带 `is_completed`**——"标完成"是切图时 `loadImage` 另发一个 PUT 干的（3.4）。
+- 防抖 `debounceTimer=500ms`：高频拖动保存合并为一次请求（保护后端不至于被单击打爆）。
+
+### 3.7 绘图与命中（startDrawing/redraw/drawBox 等）
+
+- `startDrawing()`（2333）：按 `currentTool` 派发——box/segment/obb/keypoints 对应 `工具.startDrawing`；拖拽完 `stopDrawing`（2532）存 annotation。
+- `redraw()`（2685）：清画布 → 遍历 `annotations` 逐条绘（勾类颜色、选中高亮）。
+- `drawBox()`（2819）、`drawSegmentAnnotation()`（2882）、`drawResizeHandles()`（2973）→ 各类型画法；
+- `getClassColor()`（2993）：类别 → 颜色映射（后续取）。
+- 拖动/缩放/命中等方法（getCanvasCoordinates 1106、resizeAnnotation 973、getResizeHandle 2627 等）不逐行——读法：点了哪个 handle → 改 annotation 坐标 → `redraw()`。
+
+### 3.8 键盘快捷键（handleKeyDown 3124）
+
+- `A/D`（或左右箭头）切图；`W/S` 切类别；`Ctrl+S` 保存；`+/-/0` 缩放/重置（3268~3280）；`Delete/Backspace` 删选中框/关键点（3255~3263）；`1-9` 选类别（3284~3289）；`Q/E` 在 OBB 工具下旋转 ±5°，在关键点工具下切换模式（3167~3228）；空格抓手、`Enter` 结束分割。全部 `handleKeyDown` 自己实现，**未依赖**死代码 `annotation-shortcuts.js`。
+
+### 3.9 AI 自动标注（3428~3906）——本篇第二个"大宝贝"
+
+- `showAutoAnnotateModal()`（3428）：弹窗选模型 + conf/IoU 滑条 + 标注选项（覆盖所有/只未完成）→ 根据模型类型给**建议参数**（YOLOE→0.55/0.55，v8/v11→0.35/0.45，3532~3543）；
+- `startAutoAnnotate()`（3597）：`AbortController` 支持中途停止；在 `targetImages` 逐个 `loadImage(i)` → `annotateImageWithAI()` → 进度 500ms/sleep 防抖（3628~3645）；放 `finally` 调 `stopAutoAnnotate()` 还原 UI；
+- `annotateImageWithAI()`（3862）：`POST /api/annotation/images/{id}/auto-annotate`（body `{model_id, confidence, iou, overwrite}`）→ 拿到 `{annotations}` → 更新当前图 + 列表 → `loadAnnotations() + redraw()`。
+- `showEditableClassesModal()`（3689）/`updateProjectClasses()`（3834）：透传改类别、改完重新渲染。
+
+### 3.10 四个分工具类（segmentation / obb / keypoints / sam3）
+
+| 文件 | 行 | 类 | 画法 |
+|---|---|---|---|
+| `segmentation-tool.js` | 2 | `SegmentationTool` | 逐点点出来的**多边形**，点/边可拖拽；`updateBoundingBox` 联动 |
+| `obb-tool.js` | 2 | `OBBTool` | 矩形起手 → `angle` 旋转；末了转 `x_center/y_center/w/h/angle` |
+| `keypoints-tool.js` | 2 | `KeypointsTool` | 先画矩形框（box 模式）再点关键点（keypoints 模式），两模式切换 |
+| `sam3-tool.js` | 2 | `SAM3Tool` | 点/框提示 → 调 SAM3 分割接口 → 多边形回填 |
+
+> 四个工具类都拿 `this.annotationTool`（主实例），只负责"追加一条 annotation + 触发 `redraw`"。所以**真正落库仍是 3.6 的统一 path**。
+
+---
+
+## 四、后端路由：app/api/endpoints/annotation.py（754 行）
+
+挂在 `api.py:22`：`prefix="/annotation"`、`dependencies=[Depends(get_current_active_user)]`（一个都绕不开登录）。**全部接口清单**（按调用走向分组）：
+
+| 行 | 路由 | 说明 | 服务方法 |
+|---|---|---|---|
+| 19 | `GET /test` | 探活 | — |
+| 24 | `POST /projects/` | 创建（数据集 / 目录） | `service.create_project` |
+| 66 | `POST /projects/from-directory` | 显式目录创建 | `service.create_project` |
+| 113 | `GET /projects/` | 列表 | `annotation_project.get_multi` |
+| 122 | `GET /projects/{id}` | 单查 | `get` |
+| 133 | `PUT /projects/{id}` | 改（含改类别） | `service.update_annotation_project` |
+| 143 | `DELETE /projects/{id}` | 删（**连带删目录**） | `remove` + `rmtree` |
+| 174 | `GET /projects/{id}/stats` | 统计 | `get_project_stats` |
+| 185 | `POST /projects/{id}/scan` | 重扫目录 | `service.scan_images` |
+| 200 | `GET /projects/{id}/images` | 图片列表 | `get_by_project_id` |
+| 210 | `GET /images/{id}` | 单图 | `get` |
+| 221 | `PUT /images/{id}` | **保存标注**（工作台出口） | `update` |
+| 233 | `DELETE /images/{id}` | 删图 | `remove` |
+| 245 | `POST /projects/{id}/export` | 导出 zip | `service.export_annotations` |
+| 281 | `POST /projects/upload` | ZIP 建项目 | `service.create_project_with_zip_and_import` |
+| 334 | `POST /projects/{id}/export-to-dataset` | 标注→数据集 | `service.export_to_dataset` |
+| 350 | `POST /projects/upload-folder` | 多文件建项目（本地目录打包成 zip） | 同上 |
+| 411 | `GET /browse-directories` | 目录浏览（前端选目录用） | — |
+| 477 | `GET /scan-directory-images` | 预览目录图片数 | — |
+| 523 | `GET /projects/{id}/images/{img}/file` | **取图文件**（工作台 `img.src` 用它） | FileResponse |
+| 607 | `POST /images/{id}/auto-annotate` | **AI 自动标注** | `service.auto_annotate_image` |
+| 682 | `POST /projects/{id}/mark-all-completed` | 一键全完成 | 循环 update |
+| 717 | `POST /projects/{id}/expand-data` | 扩充数据 | `service.expand_project_data` |
+| 740 | `POST /merge-projects` | 合并 | `service.merge_projects` |
+
+> 认证用顶层依赖（`api.py`），本文件内不再逐接口校验——只承认 login。
+
+---
+
+## 五、核心服务：app/services/annotation_service.py（2464 行）
+
+### 5.1 入口与常量（26~30）
+
+```python
+26: class AnnotationService:
+27:     def __init__(self):
+28:         self.annotation_dir = settings.STATIC_DIR / "annotations"
+29:         os.makedirs(self.annotation_dir, exist_ok=True)
+```
+所有标注项目数据都放在 `app/static/annotations/`。推理走 `model_cache`（第 15 行 import），即复用 07 章的缓存单体。
+
+### 5.2 创建项目 create_project（49~114）与 ZIP 变体（880~1153）
+
+- `create_project`（49）：查重名 → 关联数据集则 `dataset目录/train/images` 当 image_directory；不关联则必经 `image_directory`（否则 400），校验存在；`annotation_project.create` 落库 + `_scan_images` 建图片行。
+- `create_project_with_zip`（880）建目录 `project_{name}/`（只解图片，898~952）；`create_project_with_zip_and_import`（956）建 `project_{name}_{uuid}/`（957 起，下建 images/ labels/，976~980——**带 uuid 防撞名**）：
+  1. 解压 ZIP 前先扫**顶级目录结构**：含 `images+labels`（或 images 一级）就按目录分类提取（1000~1040），否则按扩展名图片进 images、`.txt` 标签进 labels（仅当 import 开启）；
+  2. 遇到 `classes.txt` → 读出来**自动推断类别**（`parsed_classes`，1025~1029），在 import 原标注时覆盖用户输入类别；
+  3. 落库 + `_scan_images`；
+  4. 若 import 开启 → `_import_existing_annotations_with_stats` 解析每个 `.txt` 到 `annotations` JSON。
+
+### 5.3 扫描目录 scan_images / _scan_images（443~518）
+
+- 递归 `rglob('*')` 按图片扩展名找文件（454~473）→ 与 DB 已有记录比对：**新图建行**（483~493）、**消失图删行**（495~499，若删的是已标注图，标注跟着没——`remove` 直接删整行）；
+- `_scan_images`（506~518）只是吞异常地包一层（创建时扫描失败不致命）。
+
+### 5.4 图片标注 CRUD 与保存 save_annotations（524~547）
+
+路由 PUT `/images/{id}` 直接用 `image_annotation.update`（不经 service）；`save_annotations`（524）是**后端内部写入口**，被两个服务方法复用：`_import_existing_annotations_with_stats`（233）和 `_import_merged_annotations`（2314）。它把传入的标注列表 + `is_completed: len>0` 一起 update，行为与工作台保存完全一致。
+
+### 5.5 自动标注 auto_annotate_image（1323~1711）—— 模型→ 标注的唯一通道
+
+1. 查图片/项目 → 拼路径：`datasets/` 前缀 → `app/static/` 拼接；绝对路径直接用；否则 `项目目录/文件名`（1362~1367）；然后 `resolve()` 规范化 + 必须存在且是文件（1370~1378，只查**存在性**，并没有做"必须在 static 目录内"的白名单校验）。
+2. **模型类型判断**（1380~1411）：优先用数据库 `model_type` 字段，`'yoloe'`/`'yolov8'`/`'yolov11'` 子串匹配；字段为空则用模型文件名兜底判断（1396~1411）。
+3. **YOLO 主路**（1428~1444）：`model_cache.get_model(model_path)` → `model.predict(image, conf, iou, verbose=False)`；yoloe 走 `_process_yoloe_model`（1713）。
+4. **实例项目特殊桥接**（1448~1588）：`segmentation` 项目 → 拿 YOLO 的 boxes → 交给 **SAM3**（`get_shared_sam_model`，复用 sam3 单例模型）出**多边形** `xyn`；SAM 失败降级用 boxes 转框（1562~1588）。
+5. **OBB / 默认框**（1589~1648）：obb 项目取 `result.obb.xywhr`（angle 不归一化）；默认 `boxes.xyxy` → 中心/宽高/归一化；class_id 必须 < `len(project_classes)`（否则丢弃）。
+6. **统一格式**（1663~1693）：segmentation 项目补 `points`（缺则造矩形四点多边形，1676~1681）；obb 补 `angle=0`；pose 补 `keypoints=[]`——保证前端 annotation.js 读的数组一定能出图画框。
+7. 写回 DB（1695~1703）：`overwrite or 原标注为空` 时 `image_annotation.update(...{"annotations":..., "is_completed": len>0})`。
+8. 异常全部包成 500（`自动标注失败: ...`）——前端会显示在消息区。
+
+### 5.6 导出 YOLO `_export_yolo_format`（705~878）
+
+- 循环图片，跳过无标注；每个标注 `_format_annotation_labels`（582）转一行：
+  - 目标检测：`<class> <x_c> <y_c> <w> <h>`
+  - 分割：`<class> <x> <y> ...`
+  - OBB：把 `{x_c,y_c,w,h,angle}` 旋成 **4 角点**（601~635，用 cos/sin，失败降级 xywh+angle）
+  - 关键点：`<x_c> <y_c> <w> <h> <x> <y> <v> ...`，并按 `class_keypoints` 补足数量（636~695）。
+- `split_data` 时按 `train/val/test 0.7/0.15/0.15` 随机分目录（`random.random()` 755~764）；
+- 生成 `classes.txt` + `dataset.yaml`（含 `task/nc/names`，pose 时补 `kpt_shape/flip_idx/keypoint_labels`）；
+- `shutil.make_archive` 打成 zip，返回给路由 → `FileResponse`。
+- ⚠️ **全程没有复制任何图片文件**（726~740 只建 images/ 目录）——Schema 里的 `include_images`（schemas/annotation.py:140）**从没被读过**，导出 zip 里实际只有 labels/classes.txt/dataset.yaml，没有图。前端 `exportAnnotations` 却默认传 `include_images:true`（online-annotation.js:1253）。
+
+### 5.7 导出到数据集 export_to_dataset（1155~1321）
+
+- 校验重名 → `datasets/<uuid>/` 建目录 → **只收集 `is_completed 且 annotations 非空`**的图（1199）→ 复制图片 + 写 `labels .txt` + `classes.txt` + `dataset.yaml`；
+- `dataset.create_with_fields` 落 `datasets` 表成可用数据集（**下游就是 04 篇、05 篇的训练数据源**）。
+- 注意：此函数**不做 train/val/test 分割**，全部 `train/images`（val/test 复用 train）。
+
+### 5.8 合并 merge_projects / _import_merged_annotations（2080~2317）
+
+- 校验：源项目均存在、**类型一致**、类别集合一致、目标名不重复；
+- 建新目录 → 逐项目逐图复制 + 重名策略（skip/overwrite/rename）→ 写 labels；
+- `_import_merged_annotations`（2292）把 labels 目录 `.txt` 用 `_parse_yolo_label_file` 解析回 `annotations` 入库；
+- 可选 `delete_source_projects` 后 `annotation_project.remove` + 删目录。
+
+### 5.9 扩充数据 expand_project_data（2318~2464）
+
+复用 5.2 的 zip 解压套路：新增图片 → `_scan_images` 加行；`import_original` → `_import_existing_annotations_with_stats`。返回 `{message, added_images_count, ...}`。
+
+---
+
+## 六、数据模型与 Schema
+
+### 6.1 `app/models/annotation.py`（44 行）
+
+```python
+9:  class AnnotationProject(Base):
+10:     __tablename__ = "annotation_projects"
+12:     id = Column(UUID, primary_key=True, default=uuid.uuid4)
+13:     name = Column(String, nullable=False, index=True)
+15:     dataset_id = Column(UUID, ForeignKey("datasets.id"), nullable=True)
+16:     classes = Column(JSON, nullable=False)          # ["car","person",...]
+17:     class_keypoints = Column(JSON, nullable=True)    # [{class_name, keypoints_count, keypoints:[..]}]
+18:     image_directory = Column(String, nullable=False) # 目录/绝对路径
+19:     project_type = Column(String, default="detection")
+20:     import_original_annotations = Column(Boolean, default=False)
+...
+27:     dataset = relationship("Dataset", back_populates="annotation_projects")
+29:     image_annotations = relationship("ImageAnnotation", cascade="all, delete-orphan")
+31: class ImageAnnotation(Base):
+32:     __tablename__ = "image_annotations"
+35:     project_id = Column(UUID, ForeignKey("annotation_projects.id"), nullable=False)
+36:     image_path = Column(String, nullable=False)
+37:     image_name = Column(String, nullable=False)
+38:     annotations = Column(JSON, default=list)    # YOLO 格式数组
+39:     is_completed = Column(Boolean, default=False)
+44:     project = relationship("AnnotationProject", back_populates="image_annotations")
+```
+> 表结构轻：**每次画框保存 = 一次 `PUT /images/{id}` 更新 JSON**，没有动作日志表。
+
+### 6.2 Schema（151 行）
+
+- 数据载体：`BoundingBox`(7) / `OBBAnnotation`(15) / `Keypoint`(24) / `KeypointsAnnotation`(29) / `SegmentationAnnotation`(38) / `Annotation`(47) 与五套子结构对齐——除框外所有字段 optional，前端存什么它都收；
+- `AnnotationProjectBase/Create/Update`（73/81/85；Create 多 `dataset_id` 与 `import_original_annotations`）； 
+- `ImageAnnotationBase/Create/Update`（108/114/117）；
+- `ProjectStats`（131）；`ExportRequest`（138，yolo/coco/voc + 是否放图 + 分割参数）；
+- `MergeProjectsRequest`（147，重名处理三选）。
+
+### 6.3 CRUD（76 行）
+
+- `CRUDAnnotationProject`：`get_by_name`（重名检）、`get_by_dataset_id`、`get_project_stats`（三计数）；
+- `CRUDImageAnnotation`：`get_by_project_id`（分页）、`get_by_image_path`；
+- 单例 `annotation_project` / `image_annotation`（75~76）。
+
+---
+
+## 七、数据闭环与全链路走一遍
+
+```
+用户点左侧「在线标注」
+ → main.js case 'annotation' → window.onlineAnnotation.loadAnnotationPage()
+ → GET /api/annotation/projects/ → 列表渲染
+ → 点「创建标注项目」→ 填名/类型/图片来源(三选)
+     ├─ ZIP  → POST /api/annotation/projects/upload   → annotation_service.create_project_with_zip_and_import
+     │          解压→images+labels→(标签同名解析)→_scan_images→db入两表
+     └─ 目录/数据集 → POST /api/annotation/projects/ 或 /from-directory
+                         → create_project → _scan_images
+
+用户点「开始标注」→ 新页面 /static/annotation.html?project_id=xx
+ → annotation.js loadProject() → GET project / classes / images(limit=10000) / stats / models
+ → loadImage(0)：GET .../images/{img}/file  → 画布尺寸 resizeCanvas
+ → loadAnnotations()：把 DB JSON 换算成 canvas 坐标
+   → 用户用 box/segment/obb/keypoints/SAM3 工具在 canvas 绘图
+ → 保存 → performSave() → PUT /api/annotation/images/{id}（归一化 JSON）
+ → 「AI自动标注」→ POST /images/{id}/auto-annotate {model_id,...}
+      → service.auto_annotate_image → model_cache+ultralytics predict（或+YOLO-SAM3 桥）→ 格式统一 → 写库
+      → return annotations → 前端 loadAnnotations()+redraw()
+
+标注完成 → 回列表页 → 导出/导出为数据集 → 训练（第06篇）
+```
+
+**数据闭环**：模型（05）→ 自动标注（08）→ 人工修正（08）→ 导出为数据集（08→数据集表）→ 训练（06）。这个环节是模型「跑起来」和「再训练」之间的粘合剂。
+
+---
+
+## 八、验证任务（动手做）
+
+1. **创建 + 上传**：进「在线标注」→ 创建项目，选择 ZIP 一张含 2~3 张小猫图片+一个 `labels` 文件夹（里面 pre-made txt）→ 勾「导入原标注」→ 看返回 client 上传统计：图片数/匹配/解析类别。
+2. **工作台画框**：点「开始标注」→ 单图画个矩形框 → 保存 → 刷新 → 框还在（数据库 JSON 已写入）。查表确认：`image_annotations.annotations` 是 `[{"class_id":0,"x_center":...,...}]`。
+3. **AI 自动标注**：选一个检测模型 → 对未标注图跑一次 → 图自动出现框。下拉到 `/images/{id}/auto-annotate` 看推理走了哪分支。
+4. **导出**：导出 → 解压 zip，**验证隐患 #4**——zip 里只有 `labels/*.txt` + `classes.txt` + `dataset.yaml` 和空 `images/` 目录，一张图都没有；再「导出为数据集」，左侧数据集多一个可用数据集、`datasets/<uuid>/train/images` 里真有图（05 篇可看）。
+5. **合并**：两个同类别项目合并 → 检查重名处理。查 `annotation_projects` 表新行。
+
+---
+
+## 九、本篇小结
+
+| 层 | 关键文件 | 核心方法/行 | 一句话 |
+|---|---|---|---|
+| 管理页 | `online-annotation.js` | 39 列表 / 920 创建 / 1931 扩充 | 项目 CRUD + 合并/导出 |
+| 工作台 | `annotation.js` | 1259 loadProject / 1923 performSave / 3428 自动标注 | canvas 画框 + YOLO 归一化落库 |
+| 分工具 | `segmentation-tool` `obb-tool` `keypoints-tool` `sam3-tool` | 各自类 | 多边形/旋转框/关键点/SAM3 |
+| 路由 | `annotation.py` | 221 保存 / 607 自动标注 / 245 导出 / 334 导数据集 / 740 合并 | 24 个接口一大盘 |
+| 服务 | `annotation_service.py` | 49 创建 / 1323 自动 / 705 导出 / 2080 合并 | 文件落盘+模型回吐+下游喂数据集 |
+| 数据 | `models/annotation.py` `crud_annotation.py` | 两表 44 行 / 76 行 CRUD | 标注 JSON 一对一图一行 |
+
+**围绕 X 行**：
+1. `annotation.js:1923`（performSave）是**前端唯一写库口**——所有工具画完都要过它归一化；
+2. `annotation_service.py:1323`（auto_annotate_image）是**模型→标注的唯一自动入口**，seg 时还接 SAM3；
+3. `annotation_service.py:705`（_export_yolo_format）+ `1155`（export_to_dataset）是把标注**转成可训练数据**的两个出口。
+
+**隐患清单**：
+1. 🔴 **`annotation.html` 没加载 `annotation-manager.js`/`annotation-canvas.js`/`annotation-shortcuts.js`**——这三个文件是**早前版本拆出来的"管理器/画布/快捷键"分片**（`window.annotationManager` 挂在 530 行），重构后从未被页面引入，531+360+173 行**死代码**，未来若有人想接很容易装错门。实测 `grep annotation-shortcuts` 在 html 无引用。
+2. `image_path` 的**语义没有统一规范**：`scan_images` 一律存纯文件名（468），但 `get_image_file`(523) 为了兼容历史数据写了三套兜底（`datasets/` 前缀、绝对路径、目录+文件名，558~597），任何一环假设断了（如图片被移到子目录）都会 404；新图入库靠 `image_path` 判重（484），换路径重扫等于旧图全删（见隐患 #6）。
+3. 自动标注 `auto_annotate_image` 里 `model_type` 判断靠字符串 contains（`'yoloe' in ...`），容易被文件名误导走错分支。
+4. `_export_yolo_format` 的 `include_images` 参数**名存实亡**——从没被读过，而且**导出 zip 里一张图都不含**（只写 labels/classes.txt/dataset.yaml），与前端默认 `include_images:true` 的语义完全对不上，训练前必须自己补图。
+5. **合并**用 `_parse_yolo_label_file`（250 起）能解析 segmentation / obb（4 角点 + 旧 xywh+angle）/ pose / detection 四种格式再写回，但**没有"项目类型与文件格式不符"的容错**——用 detection 项目合并一批 obb 标注，angle 会整段丢失。
+6. `scan_images` 用"当前目录文件集合"反推增删：**文件一旦离开目录，它那行 `image_annotations` 连同已标 JSON 直接被 `remove` 删掉**（495~499）——做目录维护时注意别把已标注图移走。
+
+**实时工作区提示**：本篇所有行号基于 1.0.0 冻结快照 `D:\PythonProjects\TrainEye-1.0.0-src`；若工作区（1.1.0 中）与快照不一致，以快照为准。

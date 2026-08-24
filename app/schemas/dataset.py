@@ -28,6 +28,10 @@ class DatasetInDBBase(DatasetBase):
     updated_at: datetime
     status: str
     task: str = "detect"
+    # 负样本素材集标识：前端据此隐藏「分割数据集」「掺入负样本」入口
+    is_negative: Optional[bool] = False
+    # 外部数据集（引用式导入，目录不由平台管理）
+    is_external: Optional[bool] = False
 
     class Config:
         from_attributes = True

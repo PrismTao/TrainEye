@@ -85,6 +85,10 @@ class NegativeSampleRequest:
     device: str = "auto"
     limit: Optional[int] = None
     model_path: Optional[str] = None
+    # 同名数据集已存在时是否删除旧记录与旧目录后重建（前端二次确认后置 True）
+    overwrite: bool = False
+    # 数据集归属用户；None 时由 init_db 的存量迁移兜底归给 admin
+    owner_id: Optional[int] = None
 
 
 def load_lama_config() -> Dict[str, Any]:
@@ -220,9 +224,35 @@ def _validate_request(db: Session, request: NegativeSampleRequest) -> Annotation
         raise HTTPException(status_code=400, detail=f"抹除模式非法: {request.erase_mode}")
     if not request.dataset_name:
         raise HTTPException(status_code=400, detail="数据集名称不能为空")
-    if dataset.get_by_name(db, name=request.dataset_name):
-        raise HTTPException(status_code=400, detail="数据集名称已存在")
+    existing = dataset.get_by_name(db, name=request.dataset_name)
+    if existing and not request.overwrite:
+        raise HTTPException(status_code=409, detail=describe_existing_dataset(existing))
     return project
+
+
+def describe_existing_dataset(existing: Any) -> str:
+    """把重名数据集的关键信息拼成一句人能看懂的提示（含张数与创建时间）。"""
+    count = getattr(existing, "image_count", None) or 0
+    created = getattr(existing, "created_at", None)
+    when = created.strftime("%Y-%m-%d %H:%M") if created else "未知时间"
+    return (
+        f"数据集「{getattr(existing, 'name', '')}」已存在"
+        f"（{count} 张，创建于 {when}）。可覆盖重建，或改用其它名称。"
+    )
+
+
+def remove_existing_dataset(db: Session, name: str) -> None:
+    """overwrite 时清理同名旧数据集：先删磁盘目录，再删数据库记录。"""
+    existing = dataset.get_by_name(db, name=name)
+    if not existing:
+        return
+    old_path = str(getattr(existing, "path", "") or "")
+    if old_path:
+        shutil.rmtree(old_path, ignore_errors=True)
+        logger.info(f"[NegativeSample] 覆盖重建：已删除旧目录 {old_path}")
+    db.delete(existing)
+    db.commit()
+    logger.info(f"[NegativeSample] 覆盖重建：已删除旧数据集记录 name={name}")
 
 
 def _init_progress(project_key: str, total: int, skipped: int, device: str) -> Dict[str, Any]:
@@ -329,7 +359,10 @@ def generate_negative_dataset(db: Session, request: NegativeSampleRequest) -> Di
         logger.error(f"[NegativeSample] 任务失败：0/{total} 成功，已清理目录 {dataset_dir}")
         return progress
 
-    write_dataset_meta(dataset_dir, classes)
+    write_dataset_meta(dataset_dir, classes, request.erase_mode)
+    # 覆盖重建：产物已就位才删旧数据，避免生成失败却丢了原有数据集
+    if request.overwrite:
+        remove_existing_dataset(db, request.dataset_name)
     created = dataset.create_with_fields(db, obj_in={
         "name": request.dataset_name,
         "description": request.dataset_description,
@@ -338,6 +371,8 @@ def generate_negative_dataset(db: Session, request: NegativeSampleRequest) -> Di
         "image_count": done,
         "status": "available",
         "task": "segmentation",
+        "is_negative": True,
+        "owner_id": request.owner_id,
     })
     progress["dataset_id"] = str(created.id)
     progress["status"] = "completed"
