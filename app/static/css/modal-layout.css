@@ -1,0 +1,162 @@
+/* ========================================================================
+   全局弹窗（modal）统一尺寸
+   ------------------------------------------------------------------------
+   目标：所有弹窗统一 1260 × 560，内容超高时纵向滚动，且任何情况下不出横向滚条。
+
+   实现要点（改动前请先理解，否则容易改坏）：
+
+   1) 宽高都用 min() 兜底视口，而非硬写 1260px/760px。
+      硬写固定值时，视口窄于 1260px（如 1366×768 笔记本、外接副屏）会把
+      弹窗撑出视口 → 页面产生横向滚动条，与"横向滚条不能出现"直接冲突。
+      min(1260px, 100vw - 2rem) 在宽屏上精确等于 1260px，窄屏自动收缩。
+
+   2) 高度必须落在 .modal-content 上，不能放在 .modal-dialog 上。
+      Bootstrap 的 .modal-dialog 只是定位容器，高度给它不会传导到内部，
+      header/footer 会跟着内容一起被推走；给 .modal-content 设固定高 +
+      flex 纵向布局，才能让 header/footer 固定、只有 body 滚动。
+
+   3) .modal-body 用 overflow-y:auto + overflow-x:hidden。
+      overflow-x 必须显式 hidden：body 内的宽表格（如模型分析、掺入台账）
+      会撑出横向滚条。配合 min-width:0 解除 flex 子项的最小内容宽度约束，
+      否则 flex 布局下宽内容仍会顶开容器。
+
+   4) 表格类宽内容交给 .table-responsive 在 body 内部自己横向滚动，
+      不会传导到弹窗外层（Bootstrap 已有该行为，此处仅确保不被覆盖）。
+
+   豁免：如需某个弹窗恢复自适应尺寸，给它的 .modal-dialog 加 .modal-free-size。
+   ======================================================================== */
+
+/* ------------------------------------------------------------------------
+   可调参数：弹窗四周留白
+   ------------------------------------------------------------------------
+   --tm-modal-gutter-y  弹窗与视口上下边缘的留白（单边）。
+                        它同时决定两件事，所以必须是同一个变量：
+                          a) .modal-dialog 的上下 margin（覆盖 Tabler 的
+                             --tblr-modal-margin，原值 1.75rem）；
+                          b) 高度公式 100vh - gutter*2 的扣除量。
+                        若这两处不一致，弹窗会算得比可用空间高，
+                        进而把整个页面顶出纵向滚动条。
+
+   顶部距离怎么来的（弹窗带 .modal-dialog-centered 时）：
+       top = (视口高 - 弹窗高 - gutter_y * 2) / 2 + gutter_y
+   即由 Tabler 的 .modal-dialog-centered{align-items:center} 居中算出，
+   本文件不直接写 top / margin-top。
+   想让弹窗整体下移一点 → 增大 --tm-modal-gutter-y；
+   想让它更贴近顶部     → 减小 --tm-modal-gutter-y，或调小上面的高度值。
+
+   --tm-modal-gutter-x  弹窗与视口左右边缘的留白（单边），只影响窄屏收缩。
+   ------------------------------------------------------------------------ */
+.modal {
+    --tm-modal-gutter-y: 1.75rem;
+    --tm-modal-gutter-x: 1rem;
+    /* 覆盖 Tabler 的 .modal-dialog 上下外边距，与高度公式共用同一个值 */
+    --tblr-modal-margin: var(--tm-modal-gutter-y);
+    margin-top: 100px;
+}
+
+/* 手机等极小屏：留白收窄，把空间让给内容。
+   高度公式引用同一变量，故会自动跟着收窄，无需另行同步。 */
+@media (max-width: 575.98px) {
+    .modal {
+        --tm-modal-gutter-y: 0.75rem;
+        --tm-modal-gutter-x: 0.5rem;
+    }
+}
+
+.modal .modal-dialog {
+    /* 宽屏 = 1260px；窄屏收缩到视口内并保留左右留白，杜绝横向溢出 */
+    max-width: min(1260px, 100vw - var(--tm-modal-gutter-x) * 2);
+    width: min(1260px, 100vw - var(--tm-modal-gutter-x) * 2);
+}
+
+.modal .modal-dialog .modal-content {
+    /* 固定高度 760px；视口不足时收缩，避免顶出纵向页面滚动。
+       扣除 gutter_y * 2 是因为 .modal-dialog 上下各有 gutter_y 的外边距，
+       不扣就会超出可用高度、把页面顶出滚动条。 */
+    height: min(760px, 100vh - var(--tm-modal-gutter-y) * 2);
+    max-height: min(760px, 100vh - var(--tm-modal-gutter-y) * 2);
+    /* flex 纵向：header 与 footer 固定，body 吃掉剩余空间并滚动 */
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.modal .modal-dialog .modal-content > .modal-header,
+.modal .modal-dialog .modal-content > .modal-footer {
+    flex: 0 0 auto;
+}
+
+.modal .modal-dialog .modal-content > .modal-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    /* 关键：禁止 body 自身产生横向滚条，宽内容由内部 .table-responsive 处理 */
+    overflow-x: hidden;
+    /* 解除 flex 子项默认的 min-width:auto，否则宽内容仍会撑开弹窗 */
+    min-width: 0;
+}
+
+/* 纵向滚动条美化（WebKit / Chromium / Edge） */
+.modal .modal-dialog .modal-content > .modal-body::-webkit-scrollbar {
+    width: 10px;
+}
+
+.modal .modal-dialog .modal-content > .modal-body::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.modal .modal-dialog .modal-content > .modal-body::-webkit-scrollbar-thumb {
+    background-color: rgba(98, 105, 118, 0.35);
+    border-radius: 10px;
+    /* 靠透明边框在滑块两侧留白，视觉上更细更精致 */
+    border: 2px solid transparent;
+    background-clip: content-box;
+}
+
+.modal .modal-dialog .modal-content > .modal-body::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(98, 105, 118, 0.6);
+    border: 2px solid transparent;
+    background-clip: content-box;
+}
+
+/* Firefox 滚动条 */
+.modal .modal-dialog .modal-content > .modal-body {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(98, 105, 118, 0.35) transparent;
+}
+
+/* 深色主题下的滚动条对比度 */
+[data-bs-theme="dark"] .modal .modal-dialog .modal-content > .modal-body::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.28);
+}
+
+[data-bs-theme="dark"] .modal .modal-dialog .modal-content > .modal-body::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(255, 255, 255, 0.5);
+}
+
+[data-bs-theme="dark"] .modal .modal-dialog .modal-content > .modal-body {
+    scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+
+/* ------------------------------------------------------------------------
+   豁免类：给 .modal-dialog 加 .modal-free-size 即恢复 Bootstrap 自适应尺寸
+   （预留给日后确实不适合固定尺寸的弹窗，如全屏图片预览）
+   ------------------------------------------------------------------------ */
+.modal .modal-dialog.modal-free-size,
+.modal .modal-dialog.modal-fullscreen {
+    max-width: none;
+    width: auto;
+}
+
+.modal .modal-dialog.modal-free-size .modal-content,
+.modal .modal-dialog.modal-fullscreen .modal-content {
+    height: auto;
+    max-height: none;
+    display: block;
+    overflow: visible;
+}
+
+.modal .modal-dialog.modal-free-size .modal-content > .modal-body,
+.modal .modal-dialog.modal-fullscreen .modal-content > .modal-body {
+    overflow-x: visible;
+    overflow-y: visible;
+}
