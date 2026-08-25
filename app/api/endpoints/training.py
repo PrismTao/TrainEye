@@ -743,7 +743,6 @@ def download_model_file(
     
     exp_weights_dir = get_task_weights_dir(parameters)
     if exp_weights_dir:
-        
         # 确定模型文件路径
         if model_type == "best":
             model_file_path = os.path.join(exp_weights_dir, "best.pt")
@@ -797,7 +796,6 @@ def upload_model_to_management(
     
     exp_weights_dir = get_task_weights_dir(parameters)
     if exp_weights_dir:
-        
         # 确定模型文件路径
         if model_type == "best":
             model_file_path = os.path.join(exp_weights_dir, "best.pt")
