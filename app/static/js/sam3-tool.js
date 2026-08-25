@@ -265,7 +265,7 @@ class SAM3Tool {
         modal.className = 'modal fade show';
         modal.style.cssText = 'display: block; background-color: rgba(0,0,0,0.5); position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 1050;';
         modal.innerHTML = `
-            <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-dialog modal-dialog-centered modal-auto-size">
                 <div class="modal-content">
                     <div class="modal-header">
                         <h5 class="modal-title">文本提示</h5>

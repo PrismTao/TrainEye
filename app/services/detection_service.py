@@ -12,6 +12,7 @@ from fastapi import UploadFile, HTTPException, BackgroundTasks
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.paths import paths as output_paths
 from app.crud import detection_task, model
 from app.models.detection_task import DetectionTask
 from app.schemas.detection_task import DetectionTaskCreate, DetectionTaskUpdate
@@ -607,9 +608,10 @@ def get_detection_result(db: Session, task_id: str) -> Dict[str, Any]:
             with open(json_path, "r", encoding="utf-8") as f:
                 detections = json.load(f)
 
-            # 构建相对URL路径
-            img_rel_path = img_path.relative_to(settings.STATIC_DIR)
-            img_url = f"/static/{img_rel_path.as_posix()}"
+            # 构建前端可访问的 URL。
+            # 结果图现在存在 output 根下，前端走 /output/<相对路径> 访问
+            # （/static 只服务源码里的 css/js/html）。
+            img_url = output_paths.to_url(output_paths.relativize(img_path))
 
             results.append({
                 "image_url": img_url,

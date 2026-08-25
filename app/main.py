@@ -1,4 +1,4 @@
-import logging
+﻿import logging
 import threading
 from fastapi import FastAPI, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,17 +28,14 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 logger.info(f"应用启动模式: {'DEBUG' if settings.DEBUG else 'PRODUCTION'}")
 
-# 检查必要的目录
+# 确保 output 下的数据目录存在。
+# 清单集中在 app/core/paths.py 维护，避免此处与 config.py 各存一份而漏建目录。
 import os
-for directory in [
-    "app/static/uploads",
-    "app/static/datasets",
-    "app/static/models",
-    "app/static/results",
-    "logs/tensorboard",
-]:
-    os.makedirs(directory, exist_ok=True)
-    logger.info(f"Ensured directory exists: {directory}")
+from app.core.paths import paths as output_paths, OUTPUT_URL_PREFIX
+
+output_paths.ensure_dirs()
+logger.info(f"Output base dir (from .env base_dir): {output_paths.HOST_BASE_DIR}")
+logger.info(f"Output data root: {output_paths.BASE_DIR}")
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
@@ -148,12 +145,45 @@ app.add_middleware(
 )
 
 # Mount static files
-app.mount("/static", StaticFiles(directory="app/static"), name="static")
+# /static = 源码静态资源（css/js/html/字体），随代码走
+# 用绝对路径挂载：相对路径 "app/static" 依赖进程 cwd，
+# 换用 celery/脚本/服务方式启动时 cwd 不同就会挂不上。
+app.mount("/static", StaticFiles(directory=str(settings.STATIC_DIR)), name="static")
+
+# /output = 用户数据（数据集图片、标注图、检测结果图等），位置由 .env 的 base_dir 决定。
+# 与 /static 分开挂载，是为了让「源码」与「用户数据」的访问边界保持清晰。
+#
+# 安全约束：只挂载浏览器确实需要直接读取的子目录，**绝不挂载 output 根**。
+# 挂载根会让 models/*.pt 训练权重、logs/tensorboard/*/train_script.py 生成脚本、
+# export/*.zip 导出包全部可被匿名下载 —— 本挂载不经过 JWT 校验，
+# 而其余 API 全部要求 JWT，挂根等于凭空开一个无鉴权文件服务器。
+# 因此 models / logs / temp / export / uploads / datasets_import 一律不在此暴露；
+# 这些内容如确需下载，走已有的带鉴权 API 路由。
+_BROWSABLE_OUTPUT_DIRS = (
+    "datasets",
+    "annotations",
+    "results",
+    "processed_images",
+    "processed_videos",
+    "video_frames",
+)
+for _rel in _BROWSABLE_OUTPUT_DIRS:
+    _browsable_dir = output_paths.BASE_DIR / _rel
+    os.makedirs(_browsable_dir, exist_ok=True)
+    app.mount(
+        f"{OUTPUT_URL_PREFIX}/{_rel}",
+        StaticFiles(directory=str(_browsable_dir)),
+        name=f"output_{_rel}",
+    )
 
 # 添加调试日志
-logger.info(f"Static files directory: {os.path.abspath('app/static')}")
-logger.info(f"CSS files: {os.listdir('app/static/css')}")
-logger.info(f"JS files: {os.listdir('app/static/js')}")
+logger.info(f"Static files directory: {settings.STATIC_DIR}")
+logger.info(
+    f"Output data root: {output_paths.BASE_DIR}; "
+    f"browsable subdirs mounted under {OUTPUT_URL_PREFIX}/: {', '.join(_BROWSABLE_OUTPUT_DIRS)}"
+)
+logger.info(f"CSS files: {os.listdir(settings.STATIC_DIR / 'css')}")
+logger.info(f"JS files: {os.listdir(settings.STATIC_DIR / 'js')}")
 
 # 错误处理
 @app.exception_handler(RequestValidationError)
@@ -213,7 +243,7 @@ async def get_js(file_path: str):
 
 @app.get("/favicon.ico", include_in_schema=False)
 async def get_favicon():
-    return FileResponse("app/static/favicon.ico")
+    return FileResponse(str(settings.STATIC_DIR / "favicon.ico"))
 
 @app.get("/", response_class=HTMLResponse)
 async def root(request: Request):
@@ -225,7 +255,7 @@ async def root(request: Request):
             db = next(get_db())
             user = get_current_user(db=db, token=auth_header.replace("Bearer ", ""))
             if user:
-                with open("app/static/index.html", "r", encoding="utf-8") as f:
+                with open(settings.STATIC_DIR / "index.html", "r", encoding="utf-8") as f:
                     html_content = f.read()
                 return HTMLResponse(content=html_content)
         except Exception:
@@ -239,7 +269,7 @@ async def root(request: Request):
             db = next(get_db())
             user = get_current_user(db=db, token=cookies["access_token"])
             if user:
-                with open("app/static/index.html", "r", encoding="utf-8") as f:
+                with open(settings.STATIC_DIR / "index.html", "r", encoding="utf-8") as f:
                     html_content = f.read()
                 return HTMLResponse(content=html_content)
         except Exception:
@@ -252,7 +282,7 @@ async def root(request: Request):
 async def login_page():
     # 返回登录页面
     try:
-        with open("app/static/login.html", "r", encoding="utf-8") as f:
+        with open(settings.STATIC_DIR / "login.html", "r", encoding="utf-8") as f:
             html_content = f.read()
         return HTMLResponse(content=html_content)
     except Exception as e:

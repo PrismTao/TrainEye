@@ -222,9 +222,10 @@ class OnlineAnnotation {
         this.bindSAM3ConfigEvents();
 
         const modalElement = document.getElementById('mainModal');
-        const bsModal = new bootstrap.Modal(modalElement);
-        
-        // 先显示模态框，然后加载已保存的配置
+        // 复用已有实例，否则 × 与「关闭」按钮会失效（详见 showCreateAnnotationProjectModal 注释）
+        const bsModal = bootstrap.Modal.getInstance(modalElement) || new bootstrap.Modal(modalElement);
+
+        // 先显示模态框然后加载已保存的配置
         bsModal.show();
         
         // 等待一点时间确保DOM渲染完成，然后加载已保存的配置
@@ -545,7 +546,11 @@ class OnlineAnnotation {
     });
 
     const modalElement = document.getElementById('mainModal');
-    const bsModal = new bootstrap.Modal(modalElement);
+    // 必须复用已有实例：main.js 启动时已对 #mainModal 执行过 new bootstrap.Modal()。
+    // Bootstrap 5 每个 DOM 元素只保留第一个实例，重复 new 出来的新实例虽然能 show()，
+    // 但 data-bs-dismiss="modal" 与右上角 × 的关闭事件仍指向最初那个实例，
+    // 结果就是「弹窗能打开但关不掉」。
+    const bsModal = bootstrap.Modal.getInstance(modalElement) || new bootstrap.Modal(modalElement);
     bsModal.show();
     
     // 设置提交按钮文字为确定
@@ -1398,7 +1403,8 @@ class OnlineAnnotation {
         };
 
         const modalElement = document.getElementById('mainModal');
-        const modal = new bootstrap.Modal(modalElement);
+        // 复用已有实例，否则 × 与「关闭」按钮会失效（详见 showCreateAnnotationProjectModal 注释）
+        const modal = bootstrap.Modal.getInstance(modalElement) || new bootstrap.Modal(modalElement);
         modal.show();
     }
 
@@ -1553,7 +1559,8 @@ class OnlineAnnotation {
         this.bindMergeProjectsEvents();
 
         const modalElement = document.getElementById('mainModal');
-        const bsModal = new bootstrap.Modal(modalElement);
+        // 复用已有实例，否则 × 与「关闭」按钮会失效（详见 showCreateAnnotationProjectModal 注释）
+        const bsModal = bootstrap.Modal.getInstance(modalElement) || new bootstrap.Modal(modalElement);
         bsModal.show();
         
         // 确保提交按钮状态正确
@@ -1966,7 +1973,8 @@ class OnlineAnnotation {
         
         // 显示模态框
         const modalElement = document.getElementById('mainModal');
-        const modal = new bootstrap.Modal(modalElement);
+        // 复用已有实例，否则 × 与「关闭」按钮会失效（详见 showCreateAnnotationProjectModal 注释）
+        const modal = bootstrap.Modal.getInstance(modalElement) || new bootstrap.Modal(modalElement);
         modal.show();
     }
     

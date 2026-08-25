@@ -5,6 +5,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
 from app.db.session import Base
+from app.db.types import RelPathType
 
 class TrainingTask(Base):
     __tablename__ = "training_tasks"
@@ -19,13 +20,15 @@ class TrainingTask(Base):
     status = Column(String, default="pending")  # pending, downloading_model, training, completed, failed, cancelled
     start_time = Column(DateTime, nullable=True)
     end_time = Column(DateTime, nullable=True)
-    log_path = Column(String, nullable=True)
-    tensorboard_path = Column(String, nullable=True)
+    # log_path / tensorboard_path / last_checkpoint / base_weights 均为 output 根内的路径
+    # （入库存相对，读出为绝对）——见 app/db/types.py
+    log_path = Column(RelPathType, nullable=True)
+    tensorboard_path = Column(RelPathType, nullable=True)
     process_id = Column(String, nullable=True)  # 训练进程的PID
-    last_checkpoint = Column(String, nullable=True)  # 最后一次检查点的路径，用于继续训练
+    last_checkpoint = Column(RelPathType, nullable=True)  # 最后一次检查点的路径，用于继续训练
     parent_task_id = Column(UUID, nullable=True)  # 父任务的ID，用于迭代训练
     iteration = Column(Integer, default=1)  # 迭代次数
-    base_weights = Column(String(255), nullable=True)  # 基础权重路径
+    base_weights = Column(RelPathType(255), nullable=True)  # 基础权重路径
     owner_id = Column(Integer, ForeignKey("users.id"), nullable=True)
 
     # Relationships

@@ -21,16 +21,16 @@ router = APIRouter()
 TEMP_DIR = Path(settings.TEMP_DIR) / "video"
 os.makedirs(TEMP_DIR, exist_ok=True)
 
-# 处理后的视频目录
-PROCESSED_DIR = Path(settings.STATIC_DIR) / "processed_videos"
+# 处理后的视频目录（output/processed_videos）
+PROCESSED_DIR = Path(settings.PROCESSED_VIDEOS_DIR)
 os.makedirs(PROCESSED_DIR, exist_ok=True)
 
-# 提取的帧目录
-FRAMES_DIR = Path(settings.STATIC_DIR) / "video_frames"
+# 提取的帧目录（output/video_frames）
+FRAMES_DIR = Path(settings.VIDEO_FRAMES_DIR)
 os.makedirs(FRAMES_DIR, exist_ok=True)
 
-# 视频数据集目录
-VIDEO_DATASETS_DIR = Path(settings.STATIC_DIR) / "video_datasets"
+# 视频数据集目录（output/video_datasets）
+VIDEO_DATASETS_DIR = Path(settings.VIDEO_DATASETS_DIR)
 os.makedirs(VIDEO_DATASETS_DIR, exist_ok=True)
 
 

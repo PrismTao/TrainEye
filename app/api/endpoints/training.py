@@ -10,7 +10,7 @@ import torch
 from app.db.session import get_db
 from app.schemas.training_task import TrainingTask
 from app.services import training_service
-from app.services.training_service import DeviceManager, is_valid_uuid
+from app.services.training_service import DeviceManager, is_valid_uuid, _resolve_param_path
 from app.services.ascend_service import AscendDeviceManager
 from app.services import model_service
 from app.api.deps import get_current_active_user
@@ -717,7 +717,8 @@ def open_logs_folder(
     
     if isinstance(parameters, dict) and "output_dir" in parameters:
         output_dir = parameters["output_dir"]
-        exp_dir = os.path.join(str(output_dir), "exp")
+        # output_dir 在 JSON 列里，RelPathType 覆盖不到，需显式解析为绝对路径
+        exp_dir = os.path.join(str(_resolve_param_path(output_dir, default="")), "exp")
 
         # 检查目录是否存在
         if os.path.exists(exp_dir):
@@ -955,7 +956,8 @@ def download_model_file(
     
     if isinstance(parameters, dict) and "output_dir" in parameters:
         output_dir = parameters["output_dir"]
-        exp_weights_dir = os.path.join(str(output_dir), "exp", "weights")
+        # output_dir 在 JSON 列里，RelPathType 覆盖不到，需显式解析为绝对路径
+        exp_weights_dir = os.path.join(str(_resolve_param_path(output_dir, default="")), "exp", "weights")
         
         # 确定模型文件路径
         if model_type == "best":
@@ -1023,7 +1025,8 @@ def upload_model_to_management(
     
     if isinstance(parameters, dict) and "output_dir" in parameters:
         output_dir = parameters["output_dir"]
-        exp_weights_dir = os.path.join(str(output_dir), "exp", "weights")
+        # output_dir 在 JSON 列里，RelPathType 覆盖不到，需显式解析为绝对路径
+        exp_weights_dir = os.path.join(str(_resolve_param_path(output_dir, default="")), "exp", "weights")
         
         # 确定模型文件路径
         if model_type == "best":

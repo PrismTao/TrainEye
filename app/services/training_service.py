@@ -1,4 +1,4 @@
-"""Training service module"""
+﻿"""Training service module"""
 import os
 import sys
 import time
@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 import re
 
 from app.core.config import settings
+from app.core.paths import paths as output_paths
 from app.crud import training_task, dataset, model
 from app.db.session import SessionLocal
 from app.models.training_task import TrainingTask
@@ -49,6 +50,35 @@ def _get_python_executable() -> str:
     if os.path.exists(venv_python):
         return venv_python
     return sys.executable
+
+
+def _resolve_param_path(stored, default=None):
+    r"""把 parameters(JSON) 里存的路径转成当前环境下可用的绝对路径。
+
+    为什么必须显式转换
+    ----------------
+    `training_tasks.parameters` 是 JSON 列，里面的 `output_dir` / `dataset_path`
+    **无法**被 `RelPathType`（app/db/types.py）自动处理 —— 那个类型只作用于
+    标量 Column，JSON 内部的字符串它看不见。
+
+    迁移后这些值已是相对路径（如 `models/training_xxx`），若继续直接
+    `Path(output_dir)` 使用，会按**进程工作目录**解析：
+
+        Path("models/training_x").resolve()
+            -> <当前工作目录>/models/training_x     # 错！
+        期望 -> <base_dir>/output/models/training_x
+
+    结果是不报错、只是找不到文件（404 / "文件不存在"），
+    属于最难排查的一类故障。所以凡是读 parameters 里的路径，
+    都必须经过本函数。
+
+    对绝对路径（未迁移的存量数据、或别的机器的备份）同样安全：
+    output_paths.resolve() 内部会做旧路径兜底重挂。
+    """
+    if stored is None or not str(stored).strip():
+        return default
+    resolved = output_paths.resolve(str(stored))
+    return resolved if resolved is not None else default
 
 
 def _check_no_running_training(db: Session, exclude_task_id: str = None):
@@ -769,7 +799,9 @@ def delete_training_task(db: Session, task_id: str) -> TrainingTask:
         if db_task.parameters and "output_dir" in db_task.parameters:
             output_dir = db_task.parameters["output_dir"]
             if output_dir:
-                output_path = Path(output_dir)
+                # 必须经 _resolve_param_path：JSON 里的相对路径若直接用，
+                # 会指向进程工作目录下一个不存在的位置，导致产物目录删不掉（残留垃圾）。
+                output_path = Path(_resolve_param_path(output_dir))
                 if output_path.exists():
                     import shutil
                     shutil.rmtree(output_path)
@@ -862,7 +894,8 @@ def start_training(db: Session, task_id: str) -> TrainingTask:
         dataset_yaml = Path(db_dataset.path) / "dataset.yaml"
     # 如果没有数据集ID，使用参数中的数据集路径
     elif "dataset_path" in db_task.parameters:
-        dataset_yaml = Path(db_task.parameters["dataset_path"])
+        # dataset_path 在 JSON 列里，RelPathType 覆盖不到，需显式解析
+        dataset_yaml = Path(_resolve_param_path(db_task.parameters["dataset_path"]))
     else:
         raise HTTPException(
             status_code=400,
@@ -889,7 +922,7 @@ def start_training(db: Session, task_id: str) -> TrainingTask:
     print(f"数据集验证通过: train={structure_info['train_count']}, val={structure_info['val_count']}, test={structure_info['test_count']}")
 
     # 创建输出目录
-    output_dir = os.path.join(settings.STATIC_DIR, "models", f"training_{task_id}")
+    output_dir = os.path.join(output_paths.MODELS_DIR, f"training_{task_id}")
     os.makedirs(output_dir, exist_ok=True)
     print(f"[START-DEBUG] 子任务 output_dir={output_dir} (独立目录={task_id})", flush=True)
 
@@ -1216,6 +1249,9 @@ def stop_training(db: Session, task_id: str) -> TrainingTask:
     if db_task.parameters and "output_dir" in db_task.parameters:
         output_dir = db_task.parameters["output_dir"]
         if output_dir:
+            # JSON 列里的相对路径需显式解析，否则按进程工作目录找，永远找不到检查点，
+            # 会导致「停止训练后无法继续训练」。
+            output_dir = str(_resolve_param_path(output_dir))
             # 检查可能的检查点路径
             possible_weights_dirs = [
                 os.path.join(output_dir, "exp", "weights"),  # 标准路径
@@ -1296,7 +1332,10 @@ def resume_training(db: Session, task_id: str) -> TrainingTask:
             detail="找不到输出目录",
         )
 
-    output_dir = db_task.parameters["output_dir"]
+    # output_dir 在 JSON 列里，RelPathType 覆盖不到：
+    # 迁移后是相对路径，若不解析就 os.path.exists()，会因按进程工作目录查找而
+    # 恒判为「输出目录不存在」，导致续训整个功能不可用。
+    output_dir = str(_resolve_param_path(db_task.parameters["output_dir"], default=""))
     if not output_dir or not os.path.exists(output_dir):
         raise HTTPException(
             status_code=400,
@@ -1326,7 +1365,8 @@ def resume_training(db: Session, task_id: str) -> TrainingTask:
         dataset_yaml = Path(db_dataset.path) / "dataset.yaml"
     # 如果没有数据集ID，使用参数中的数据集路径
     elif "dataset_path" in db_task.parameters:
-        dataset_yaml = Path(db_task.parameters["dataset_path"])
+        # dataset_path 在 JSON 列里，RelPathType 覆盖不到，需显式解析
+        dataset_yaml = Path(_resolve_param_path(db_task.parameters["dataset_path"]))
     else:
         raise HTTPException(
             status_code=400,
@@ -1356,11 +1396,12 @@ def resume_training(db: Session, task_id: str) -> TrainingTask:
     batch_size = db_task.parameters.get("batch_size", 16)
     img_size = db_task.parameters.get("img_size", 640)
 
-    # 使用原来的输出目录
-    output_dir = db_task.parameters.get("output_dir")
+    # 使用原来的输出目录（JSON 列里的相对路径需显式解析为绝对路径）
+    output_dir = _resolve_param_path(db_task.parameters.get("output_dir"))
     if not output_dir:
-        output_dir = os.path.join(settings.STATIC_DIR, "models", f"training_{task_id}")
+        output_dir = os.path.join(output_paths.MODELS_DIR, f"training_{task_id}")
         os.makedirs(output_dir, exist_ok=True)
+    output_dir = str(output_dir)
 
     # 使用原来的TensorBoard日志目录
     tensorboard_dir = db_task.tensorboard_path
@@ -1783,7 +1824,7 @@ def get_training_metrics(db: Session, task_id: str) -> Dict[str, Any]:
     if not output_dir:
         return {"status": status, "available": False, "reason": "output_dir 未记录"}
 
-    csv_path = Path(output_dir) / "exp" / "results.csv"
+    csv_path = Path(_resolve_param_path(output_dir)) / "exp" / "results.csv"
 
     # 状态门控：优先尝试解析（只要 results.csv 存在就尽力返回，不因状态拦截）
     # - completed / training / running：正常解析
@@ -1900,7 +1941,9 @@ def get_training_artifact_path(db: Session, task_id: str, name: str) -> str:
     if not output_dir:
         raise HTTPException(status_code=404, detail="output_dir 未记录")
 
-    exp_dir = Path(output_dir).resolve() / "exp"
+    # output_dir 存在 JSON 列里，RelPathType 覆盖不到，必须显式解析成绝对路径，
+    # 否则迁移后的相对值会按进程工作目录解析，导致产物图恒 404。
+    exp_dir = Path(_resolve_param_path(output_dir)) / "exp"
     resolved = (exp_dir / name).resolve()
 
     # 路径穿越防护
@@ -1939,7 +1982,7 @@ def iterate_training(db: Session, task_id: str, new_params: Dict[str, Any], owne
     if not output_dir:
         raise HTTPException(status_code=400, detail="父训练未记录 output_dir，无法定位 best.pt")
 
-    best_pt = Path(output_dir) / "exp" / "weights" / "best.pt"
+    best_pt = Path(_resolve_param_path(output_dir)) / "exp" / "weights" / "best.pt"
     if not best_pt.exists():
         raise HTTPException(status_code=400, detail="父训练的 best.pt 未找到，无法迭代")
 

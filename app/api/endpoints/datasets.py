@@ -19,6 +19,7 @@ from app.services import dataset_service
 from app.services.upload_service import upload_manager
 from app.crud import dataset
 from app.core.config import settings
+from app.core.paths import paths as output_paths
 
 router = APIRouter()
 
@@ -175,6 +176,101 @@ def register_external_dataset(
         test_ratio=test_ratio,
         random_seed=random_seed
     )
+
+class DatasetImageItem(BaseModel):
+    """数据集内一张图片的元信息（供预览弹窗使用）。"""
+    name: str
+    split: str          # train / val / test
+    url: str            # 前端可直接放进 <img src> 的地址
+    size: int           # 字节数
+    has_label: bool     # 是否有配套的标签文件
+
+
+class DatasetImagesResponse(BaseModel):
+    total: int
+    skip: int
+    limit: int
+    has_more: bool
+    counts: Dict[str, int]              # 各 split 的图片数
+    items: List[DatasetImageItem]
+
+
+# 注意：本路由必须定义在 `@router.get("/{dataset_id}")` **之前**。
+# FastAPI 按注册顺序匹配，`/{dataset_id}` 是贪婪的路径参数，
+# 若先注册它，"/xxx/images" 会被它吞掉（dataset_id="xxx" 而 "images" 无处可去 -> 404）。
+@router.get("/{dataset_id}/images", response_model=DatasetImagesResponse)
+def read_dataset_images(
+    dataset_id: str,
+    skip: int = 0,
+    limit: int = 20,
+    split: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    """分页列出数据集内的图片，供前端预览弹窗滚动加载。
+
+    图片本身不经过本接口传输：返回的是 `/output/...` 静态地址，
+    由浏览器直接去取（可走缓存、支持 Range、不占用应用线程）。
+    本接口只负责「有哪些图、在第几页」。
+
+    排序固定为 split(train/val/test) + 文件名，保证分页稳定 ——
+    否则滚动加载时会出现重复或漏图。
+    """
+    db_dataset = dataset_service.get_dataset(db, dataset_id=dataset_id)
+
+    # dataset.path 是 RelPathType 列，ORM 读出来已是绝对路径；
+    # 仍过一次 resolve 以兼容尚未迁移的存量绝对路径。
+    dataset_dir = output_paths.resolve(str(db_dataset.path))
+    if dataset_dir is None or not dataset_dir.exists():
+        raise HTTPException(status_code=404, detail=f"数据集目录不存在: {db_dataset.path}")
+
+    image_exts = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+    splits = [split] if split in ("train", "val", "test") else ["train", "val", "test"]
+
+    all_items: List[DatasetImageItem] = []
+    counts: Dict[str, int] = {}
+
+    for sp in splits:
+        images_dir = dataset_dir / sp / "images"
+        labels_dir = dataset_dir / sp / "labels"
+        if not images_dir.exists():
+            counts[sp] = 0
+            continue
+
+        files = sorted(
+            (f for f in images_dir.iterdir()
+             if f.is_file() and f.suffix.lower() in image_exts),
+            key=lambda f: f.name.lower(),
+        )
+        counts[sp] = len(files)
+
+        for f in files:
+            try:
+                size = f.stat().st_size
+            except OSError:
+                size = 0
+            all_items.append(DatasetImageItem(
+                name=f.name,
+                split=sp,
+                # relativize -> to_url：换机器后 URL 依然正确（不含 base_dir）
+                url=output_paths.to_url(output_paths.relativize(f)),
+                size=size,
+                has_label=(labels_dir / (f.stem + ".txt")).exists(),
+            ))
+
+    total = len(all_items)
+    skip = max(0, skip)
+    limit = max(1, min(limit, 200))     # 上限防止前端一次拉爆
+    page = all_items[skip:skip + limit]
+
+    return DatasetImagesResponse(
+        total=total,
+        skip=skip,
+        limit=limit,
+        has_more=(skip + len(page)) < total,
+        counts=counts,
+        items=page,
+    )
+
 
 @router.get("/{dataset_id}", response_model=Dataset)
 def read_dataset(

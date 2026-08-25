@@ -260,7 +260,7 @@ function showConfirm(message, title) {
     return new Promise(function(resolve) {
         var modalHtml =
             '<div class="modal fade" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">' +
-            '  <div class="modal-dialog modal-dialog-centered">' +
+            '  <div class="modal-dialog modal-dialog-centered modal-auto-size">' +
             '    <div class="modal-content">' +
             '      <div class="modal-header">' +
             '        <h5 class="modal-title"><i class="bi bi-question-circle me-2"></i>' + (title || '确认操作') + '</h5>' +

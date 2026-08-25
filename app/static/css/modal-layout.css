@@ -160,3 +160,54 @@
     overflow-x: visible;
     overflow-y: visible;
 }
+
+/* ========================================================================
+   消息类弹窗：内容多高就多高（.modal-auto-size）
+   ------------------------------------------------------------------------
+   为什么需要单独一类
+   ----------------
+   上面的 1260×760 是为「表单/表格类」弹窗定的（创建标注项目、模型分析、
+   数据集分割等，内容本来就宽且高）。但确认框 / 提示框只有一两句话，
+   套同一个尺寸会得到一个 1260×760 的巨框里飘着一行「确定要扫描项目图片吗？」，
+   视觉上和创建表单的弹窗一模一样，用户无法从尺寸上区分弹窗的轻重。
+
+   所以消息类弹窗一律加 .modal-auto-size：
+     - 宽度回到 Bootstrap 的 .modal-dialog 默认（500px，可配合 modal-sm/lg 调整）
+     - 高度完全由内容决定，不固定、不滚动
+
+   与 .modal-free-size 的区别
+   -------------------------
+   .modal-free-size  宽度 auto（由内容撑开，可能很宽），给图片预览这类用
+   .modal-auto-size  宽度收敛到 500px 上限，专给文字消息用
+   两者都放开高度。
+
+   用法：showConfirm() / showAlert() 之类生成的 .modal-dialog 上加此类。
+   ======================================================================== */
+.modal .modal-dialog.modal-auto-size {
+    /* 500px 是 Bootstrap .modal-dialog 的默认宽度；窄屏仍收缩留白 */
+    max-width: min(500px, 100vw - var(--tm-modal-gutter-x) * 2);
+    width: auto;
+}
+
+.modal .modal-dialog.modal-auto-size .modal-content {
+    /* 高度交给内容；仍给一个视口上限兜底，防超长文本顶出页面滚动 */
+    height: auto;
+    max-height: calc(100vh - var(--tm-modal-gutter-y) * 2);
+    display: flex;              /* 保留 flex，超长时仍只让 body 滚动 */
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.modal .modal-dialog.modal-auto-size .modal-content > .modal-body {
+    /* 正常情况下不出现滚条（内容矮）；仅超长文本才滚动 */
+    overflow-y: auto;
+    overflow-x: hidden;
+}
+
+/* 尺寸修饰类与 .modal-auto-size 组合时，遵从修饰类的宽度 */
+.modal .modal-dialog.modal-auto-size.modal-sm {
+    max-width: min(300px, 100vw - var(--tm-modal-gutter-x) * 2);
+}
+.modal .modal-dialog.modal-auto-size.modal-lg {
+    max-width: min(800px, 100vw - var(--tm-modal-gutter-x) * 2);
+}

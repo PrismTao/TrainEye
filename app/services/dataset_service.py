@@ -15,13 +15,14 @@ from fastapi import UploadFile, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.paths import paths as output_paths
 from app.crud import dataset
 from app.models.dataset import Dataset
 from app.schemas.dataset import DatasetCreate, DatasetUpdate
 from app.services.upload_service import upload_manager, process_dataset_files as upload_process_dataset_files
 
-# 导入目录路径
-IMPORT_DIR = Path("datasets_import")
+# 数据集导入目录：output/datasets_import（位置由 .env 的 base_dir 决定）
+IMPORT_DIR = output_paths.DATASETS_IMPORT_DIR
 
 # 允许浏览的根目录
 ALLOWED_ROOTS = [

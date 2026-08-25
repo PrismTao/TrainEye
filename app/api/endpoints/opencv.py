@@ -12,6 +12,7 @@ from pathlib import Path
 
 from app.db.session import get_db
 from app.core.config import settings
+from app.core.paths import OutputPaths
 from app.services.opencv_service import opencv_service
 from app.utils.file_utils import save_upload_file_temp, get_temp_file_path
 
@@ -21,16 +22,16 @@ router = APIRouter()
 TEMP_DIR = Path(settings.TEMP_DIR) / "opencv"
 os.makedirs(TEMP_DIR, exist_ok=True)
 
-# 处理后的图像目录
-PROCESSED_DIR = Path(settings.STATIC_DIR) / "processed_images"
+# 处理后的图像目录（output/processed_images）
+PROCESSED_DIR = Path(settings.PROCESSED_IMAGES_DIR)
 os.makedirs(PROCESSED_DIR, exist_ok=True)
 
-# 数据集增强目录
-AUGMENTED_DIR = Path(settings.STATIC_DIR) / "augmented_datasets"
+# 数据集增强目录（output/augmented_datasets）
+AUGMENTED_DIR = Path(settings.AUGMENTED_DATASETS_DIR)
 os.makedirs(AUGMENTED_DIR, exist_ok=True)
 
-# 高级数据增强目录
-ADVANCED_AUG_DIR = Path(settings.STATIC_DIR) / "advanced_augmentations"
+# 高级数据增强目录（output/advanced_augmentations）
+ADVANCED_AUG_DIR = Path(settings.ADVANCED_AUGMENTATIONS_DIR)
 os.makedirs(ADVANCED_AUG_DIR, exist_ok=True)
 
 
@@ -552,10 +553,10 @@ async def advanced_augmentation(
         output_path = ADVANCED_AUG_DIR / output_filename
         opencv_service.save_image(result, output_path)
 
-        # 返回结果
+        # 返回结果（走 /output 挂载，与数据实际位置对应）
         return {
             "success": True,
-            "output_path": f"/static/advanced_augmentations/{output_filename}"
+            "output_path": f"/output/{OutputPaths.REL_ADVANCED_AUGMENTATIONS}/{output_filename}"
         }
 
     except Exception as e:

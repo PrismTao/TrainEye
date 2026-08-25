@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """
 负样本数据集生成服务。
 
@@ -27,6 +27,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.paths import paths as output_paths
 from app.crud import image_annotation
 from app.crud.crud_dataset import dataset
 from app.models.annotation import AnnotationProject as AnnotationProjectModel
@@ -302,7 +303,7 @@ def generate_negative_dataset(db: Session, request: NegativeSampleRequest) -> Di
         raise HTTPException(status_code=400, detail=progress["error"])
 
     classes = [str(c) for c in (project.classes if isinstance(project.classes, list) else [])]
-    dataset_dir = settings.STATIC_DIR / "datasets" / str(uuid.uuid4())
+    dataset_dir = output_paths.DATASETS_DIR / str(uuid.uuid4())
     images_dir, labels_dir = create_dataset_dirs(dataset_dir)
     image_directory = str(project.image_directory or "")
 

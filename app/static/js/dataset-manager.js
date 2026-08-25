@@ -2,6 +2,8 @@
 class DatasetManager {
     constructor() {
         // 数据集管理相关属性
+        // 图片预览状态
+        this._previewState = null;
     }
 
     // 获取状态文本
@@ -174,6 +176,7 @@ class DatasetManager {
                         <td>${new Date(dataset.created_at).toLocaleString()}</td>
                         <td>
                             <div class="btn-group">
+                                <button class="btn btn-sm btn-success preview-images-btn" data-id="${dataset.id}" data-name="${dataset.name}">预览图片</button>
                                 ${isNegative
                                     ? '<button class="btn btn-sm btn-info" disabled title="负样本素材集不支持分割：标签全为空文件，分出的验证集没有标注框会使 mAP 恒为 0">分割数据集</button>'
                                     : `<button class="btn btn-sm btn-info split-dataset-btn" data-id="${dataset.id}">分割数据集</button>`}
@@ -182,6 +185,15 @@ class DatasetManager {
                         </td>
                     `;
                     tableBody.appendChild(row);
+                });
+
+                // 绑定预览按钮事件
+                document.querySelectorAll('.preview-images-btn').forEach(button => {
+                    button.addEventListener('click', (e) => {
+                        const datasetId = e.currentTarget.getAttribute('data-id');
+                        const datasetName = e.currentTarget.getAttribute('data-name');
+                        this.showImagePreview(datasetId, datasetName);
+                    });
                 });
 
                 // 绑定分割按钮事件
@@ -209,6 +221,342 @@ class DatasetManager {
                 console.error('Error loading datasets:', error);
                 showAlert('加载数据集失败', 'danger');
             });
+    }
+
+    // ==================================================================
+    // 数据集图片预览弹窗
+    // ==================================================================
+
+    /**
+     * 打开图片预览弹窗。
+     *
+     * 交互设计（与用户需求一一对应）：
+     *   - 弹出窗口，每行 5 个缩略图，默认 4 行（20 张 = 第一页）
+     *   - 向下滚动到底部自动分页加载下一批
+     *   - 点击某张图 -> 图片放大，右侧竖条（filmstrip）加载所有已拉取的缩略图
+     *   - 关闭放大视图 -> 回到 5 列网格状态
+     *
+     * 图片地址是 /output/ 静态挂载（无鉴权），<img src> 可直接用。
+     */
+    showImagePreview(datasetId, datasetName) {
+        // 如已有弹窗则先关闭
+        this._closeImagePreview();
+
+        const state = {
+            datasetId,
+            datasetName,
+            items: [],          // 已加载的全部图片元信息
+            skip: 0,
+            limit: 20,
+            total: 0,
+            hasMore: true,
+            loading: false,
+            splitFilter: null,  // null = 全部
+            counts: {},
+            zoomIndex: -1,
+            overlayEl: null,
+            gridEl: null,
+            bodyEl: null,
+            sentinelEl: null,
+            observer: null,
+            zoomViewEl: null,    // 放大视图容器（与网格视图在同一弹窗内）
+            filmstripEl: null,
+            zoomImgEl: null,
+            zoomInfoEl: null,
+        };
+        this._previewState = state;
+
+        // ---- 构建 DOM ----
+        // 一个弹窗，内部网格视图与放大视图互斥显示：
+        //   .ds-preview-grid-view  网格（5列缩略图 + 无限滚动）
+        //   .ds-preview-zoom-view  放大（大图 + 右侧竖条）
+        // 点击缩略图 -> 切放大；点大图 / Esc -> 切回网格。
+        const overlay = document.createElement('div');
+        overlay.className = 'ds-preview-overlay';
+        overlay.innerHTML = `
+            <div class="ds-preview-container">
+                <div class="ds-preview-header">
+                    <span class="ds-preview-title">图片预览 - ${this._escapeHtml(datasetName)}</span>
+                    <div class="ds-preview-toolbar">
+                        <span class="ds-preview-count">加载中…</span>
+                        <button class="ds-preview-close" title="关闭 (Esc)">&times;</button>
+                    </div>
+                </div>
+                <div class="ds-preview-stage">
+                    <!-- 网格视图 -->
+                    <div class="ds-preview-grid-view">
+                        <div class="ds-preview-tabs">
+                            <button class="ds-preview-tab active" data-split="">全部</button>
+                            <button class="ds-preview-tab" data-split="train">训练集</button>
+                            <button class="ds-preview-tab" data-split="val">验证集</button>
+                            <button class="ds-preview-tab" data-split="test">测试集</button>
+                        </div>
+                        <div class="ds-preview-body">
+                            <div class="ds-preview-grid"></div>
+                            <div class="ds-preview-sentinel">加载中…</div>
+                        </div>
+                    </div>
+                    <!-- 放大视图（默认隐藏，与网格视图共享同一个弹窗） -->
+                    <div class="ds-preview-zoom-view">
+                        <button class="ds-zoom-back" title="返回网格 (Esc)">&#8249; 返回网格</button>
+                        <div class="ds-zoom-container">
+                            <div class="ds-zoom-main">
+                                <img class="ds-zoom-img" alt="">
+                            </div>
+                            <div class="ds-zoom-filmstrip"></div>
+                        </div>
+                        <button class="ds-zoom-nav prev" title="上一张 (←)">&#8249;</button>
+                        <button class="ds-zoom-nav next" title="下一张 (→)">&#8250;</button>
+                        <div class="ds-zoom-info"></div>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+        state.overlayEl = overlay;
+        state.gridEl = overlay.querySelector('.ds-preview-grid');
+        state.bodyEl = overlay.querySelector('.ds-preview-body');
+        state.sentinelEl = overlay.querySelector('.ds-preview-sentinel');
+        state.countEl = overlay.querySelector('.ds-preview-count');
+        state.zoomViewEl = overlay.querySelector('.ds-preview-zoom-view');
+        state.zoomImgEl = overlay.querySelector('.ds-zoom-img');
+        state.filmstripEl = overlay.querySelector('.ds-zoom-filmstrip');
+        state.zoomInfoEl = overlay.querySelector('.ds-zoom-info');
+        state.gridViewEl = overlay.querySelector('.ds-preview-grid-view');
+
+        // ---- 事件 ----
+        overlay.querySelector('.ds-preview-close').addEventListener('click', () => {
+            this._closeImagePreview();
+        });
+        overlay.addEventListener('click', (e) => {
+            // 点击遮罩空白处关闭
+            if (e.target === overlay) this._closeImagePreview();
+        });
+
+        // split 标签切换
+        overlay.querySelectorAll('.ds-preview-tab').forEach(tab => {
+            tab.addEventListener('click', () => {
+                overlay.querySelectorAll('.ds-preview-tab').forEach(t => t.classList.remove('active'));
+                tab.classList.add('active');
+                state.splitFilter = tab.dataset.split || null;
+                this._resetGrid(state);
+            });
+        });
+
+        // 放大视图内的按钮
+        overlay.querySelector('.ds-zoom-back').addEventListener('click', () => {
+            this._closeZoom(state);
+        });
+        overlay.querySelector('.ds-zoom-nav.prev').addEventListener('click', () => {
+            this._navigateZoom(state, -1);
+        });
+        overlay.querySelector('.ds-zoom-nav.next').addEventListener('click', () => {
+            this._navigateZoom(state, 1);
+        });
+        // 点击大图本身 -> 回到网格（"放大的图片缩小后，又回到每行5个状态"）
+        state.zoomImgEl.addEventListener('click', () => {
+            this._closeZoom(state);
+        });
+
+        // 键盘
+        state._keyHandler = (e) => {
+            if (state.zoomViewEl.classList.contains('active')) {
+                // 放大视图：ESC 返回网格、左右键导航
+                if (e.key === 'Escape') { e.preventDefault(); this._closeZoom(state); }
+                else if (e.key === 'ArrowLeft') { e.preventDefault(); this._navigateZoom(state, -1); }
+                else if (e.key === 'ArrowRight') { e.preventDefault(); this._navigateZoom(state, 1); }
+            } else {
+                // 网格视图：ESC 关闭弹窗
+                if (e.key === 'Escape') { e.preventDefault(); this._closeImagePreview(); }
+            }
+        };
+        document.addEventListener('keydown', state._keyHandler);
+
+        // ---- 无限滚动 ----
+        state.observer = new IntersectionObserver((entries) => {
+            if (entries[0].isIntersecting && state.hasMore && !state.loading) {
+                this._loadMoreImages(state);
+            }
+        }, { root: state.bodyEl, rootMargin: '200px' });
+        state.observer.observe(state.sentinelEl);
+
+        // 首次加载
+        this._loadMoreImages(state);
+    }
+
+    /** 加载下一页图片并追加到网格。 */
+    async _loadMoreImages(state) {
+        if (state.loading || !state.hasMore) return;
+        state.loading = true;
+        state.sentinelEl.textContent = '加载中…';
+
+        let url = `${API_URL}/datasets/${state.datasetId}/images?skip=${state.skip}&limit=${state.limit}`;
+        if (state.splitFilter) url += `&split=${state.splitFilter}`;
+
+        try {
+            const resp = await authenticatedFetch(url);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const data = await resp.json();
+
+            state.total = data.total;
+            state.hasMore = data.has_more;
+            state.counts = data.counts || {};
+            state.skip += data.items.length;
+
+            // 记录这些项在全局 items 里的起始下标
+            const startIdx = state.items.length;
+            state.items.push(...data.items);
+
+            // 渲染缩略图
+            for (let i = 0; i < data.items.length; i++) {
+                this._appendThumb(state, data.items[i], startIdx + i);
+            }
+        } catch (err) {
+            console.error('loadMoreImages error:', err);
+            state.sentinelEl.textContent = '加载失败，点击重试';
+            state.sentinelEl.style.cursor = 'pointer';
+            state.sentinelEl.onclick = () => {
+                state.sentinelEl.style.cursor = '';
+                state.sentinelEl.onclick = null;
+                state.loading = false;
+                this._loadMoreImages(state);
+            };
+            state.loading = false;
+            return;
+        }
+
+        state.loading = false;
+        this._updateCount(state);
+        state.sentinelEl.textContent = state.hasMore ? '向下滚动加载更多' : '已加载全部';
+    }
+
+    /** 往网格追加一个缩略图卡片。 */
+    _appendThumb(state, item, index) {
+        const card = document.createElement('div');
+        card.className = 'ds-thumb';
+        card.dataset.index = index;
+        card.innerHTML = `
+            <img src="${item.url}" loading="lazy" alt="${this._escapeHtml(item.name)}">
+            <span class="ds-thumb-badge ${item.split}">${item.split}</span>
+        `;
+        card.addEventListener('click', () => {
+            this._openZoom(state, index);
+        });
+        state.gridEl.appendChild(card);
+    }
+
+    /** 更新计数显示。 */
+    _updateCount(state) {
+        const loaded = state.items.length;
+        state.countEl.textContent = state.hasMore
+            ? `已加载 ${loaded} / ${state.total}`
+            : `共 ${state.total} 张`;
+    }
+
+    /** 切换 split 或重置时清空网格重新加载。 */
+    _resetGrid(state) {
+        state.items = [];
+        state.skip = 0;
+        state.hasMore = true;
+        state.gridEl.innerHTML = '';
+        this._loadMoreImages(state);
+    }
+
+    // ---- 放大视图 ----
+
+    /** 切到放大视图：在同一弹窗内隐藏网格、显示放大 + 右侧竖条 filmstrip。 */
+    _openZoom(state, index) {
+        if (index < 0 || index >= state.items.length) return;
+
+        // 渲染 filmstrip（用已加载的全部缩略图）
+        state.filmstripEl.innerHTML = '';
+        state.items.forEach((item, i) => {
+            const t = document.createElement('div');
+            t.className = 'ds-zoom-thumb';
+            t.innerHTML = `<img src="${item.url}" loading="lazy" alt="">`;
+            t.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this._showZoomImage(state, i);
+            });
+            state.filmstripEl.appendChild(t);
+        });
+
+        // 在同一弹窗内切换：隐藏网格视图，显示放大视图
+        state.gridViewEl.style.display = 'none';
+        state.zoomViewEl.classList.add('active');
+
+        this._showZoomImage(state, index);
+    }
+
+    /** 在放大视图里显示第 index 张图。 */
+    _showZoomImage(state, index) {
+        if (index < 0 || index >= state.items.length) return;
+        state.zoomIndex = index;
+        const item = state.items[index];
+
+        state.zoomImgEl.src = item.url;
+        state.zoomImgEl.alt = item.name;
+
+        // 高亮 filmstrip 当前项
+        state.filmstripEl.querySelectorAll('.ds-zoom-thumb').forEach((el, i) => {
+            el.classList.toggle('active', i === index);
+        });
+
+        // 滚动到当前项
+        const activeEl = state.filmstripEl.children[index];
+        if (activeEl) {
+            activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }
+
+        // 信息条
+        const sizeStr = item.size > 1024 * 1024
+            ? (item.size / 1024 / 1024).toFixed(1) + ' MB'
+            : Math.round(item.size / 1024) + ' KB';
+        state.zoomInfoEl.textContent = `${item.split} / ${item.name}  ·  ${index + 1} / ${state.items.length}  ·  ${sizeStr}`;
+    }
+
+    /** 放大视图里导航到上一张/下一张。 */
+    _navigateZoom(state, delta) {
+        const next = state.zoomIndex + delta;
+        if (next < 0) {
+            // 到头了：如果还有更多页，尝试加载
+            if (state.hasMore) { this._loadMoreImages(state); }
+            return;
+        }
+        if (next >= state.items.length) {
+            if (state.hasMore) { this._loadMoreImages(state); }
+            return;
+        }
+        this._showZoomImage(state, next);
+    }
+
+    /** 关闭放大视图，回到网格（同一弹窗内切换回去）。 */
+    _closeZoom(state) {
+        state.zoomViewEl.classList.remove('active');
+        state.gridViewEl.style.display = '';
+        state.zoomIndex = -1;
+    }
+
+    // ---- 关闭弹窗 ----
+
+    /** 关闭整个预览弹窗（含放大层）。 */
+    _closeImagePreview() {
+        const state = this._previewState;
+        if (!state) return;
+
+        if (state.observer) { state.observer.disconnect(); state.observer = null; }
+        if (state._keyHandler) { document.removeEventListener('keydown', state._keyHandler); }
+        if (state.overlayEl && state.overlayEl.parentNode) {
+            state.overlayEl.parentNode.removeChild(state.overlayEl);
+        }
+        this._previewState = null;
+    }
+
+    /** 转义 HTML 特殊字符（防止数据集名含 < > & 等）。 */
+    _escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str || '';
+        return div.innerHTML;
     }
 
     // 绑定数据集页面事件

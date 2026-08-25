@@ -115,7 +115,11 @@ class ExportModelsManager {
 
         // 显示模态框
         const modalElement = document.getElementById('mainModal');
-        const modal = new bootstrap.Modal(modalElement);
+        // 必须复用已有实例：main.js 启动时已对 #mainModal 执行过 new bootstrap.Modal()。
+        // Bootstrap 5 每个 DOM 元素只保留第一个实例，重复 new 出来的新实例虽然能 show()，
+        // 但 data-bs-dismiss="modal" 与右上角 × 的关闭事件仍指向最初那个实例，
+        // 结果就是「弹窗能打开但关不掉」。
+        const modal = bootstrap.Modal.getInstance(modalElement) || new bootstrap.Modal(modalElement);
         modal.show();
 
         // 绑定下载和上传按钮事件
