@@ -2310,6 +2310,13 @@ class BatchPreAnnotateManager {
         const imgsz = parseInt(document.getElementById('batch-pre-annotate-imgsz').value, 10) || 512;
         const half = document.getElementById('batch-pre-annotate-half').checked;
         const device = document.getElementById('batch-pre-annotate-device').value || 'auto';
+        // 容差必须用 parseFloat：parseInt 会把 0.01 截成 0，而 0 等于关掉多边形简化
+        // （epsilon = 容差 × 周长），正是本次修复要消灭的 452 顶点缺陷。
+        // 也不用 `|| 默认值`：那会把用户显式填的 0 静默换成默认值，
+        // 而 0 应当被送到服务端由夹紧函数处理并留下告警日志。
+        const toleranceEl = document.getElementById('batch-pre-annotate-tolerance');
+        const toleranceRaw = parseFloat(toleranceEl && toleranceEl.value);
+        const tolerance = Number.isFinite(toleranceRaw) ? toleranceRaw : 0.01;
 
         const submitBtn = document.getElementById('batch-pre-annotate-submit');
         submitBtn.disabled = true;
@@ -2327,6 +2334,7 @@ class BatchPreAnnotateManager {
                         sam3_imgsz: imgsz,
                         sam3_half_precision: half,
                         device: device,
+                        polygon_tolerance: tolerance,
                     }),
                 }
             );

@@ -1,9 +1,11 @@
 import logging
+import math
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Body, BackgroundTasks
 from sqlalchemy.orm import Session
 from typing import List, Dict, Any
 from uuid import UUID
 from app.core.config import settings
+from app.core.paths import paths as output_paths
 from app.db.session import get_db
 from app.crud import annotation_project, image_annotation
 from app.crud.crud_model import model
@@ -156,12 +158,23 @@ def delete_annotation_project(
     from pathlib import Path
     
     if project.image_directory:
-        project_dir = Path(project.image_directory)
+        # image_directory 在 DB 里存的是相对 output 根的相对路径，
+        # 先 resolve 成完整路径再做归属校验，否则相对路径永远匹配不上绝对前缀。
+        project_dir = output_paths.resolve(str(project.image_directory))
         # 如果image_directory指向的是项目的images子目录，则获取父目录
-        if project_dir.name == "images":
+        if project_dir is not None and project_dir.name == "images":
             project_dir = project_dir.parent
-        if project_dir.exists() and str(project_dir).startswith(str(settings.STATIC_DIR / "annotations")):
-            # 确保只删除annotations目录下的项目目录，防止误删其他目录
+        annotations_root = output_paths.ANNOTATIONS_DIR
+        # 确保只删除 annotations 目录下的项目目录，防止误删其他目录
+        is_inside_annotations = False
+        if project_dir is not None:
+            try:
+                project_dir.resolve().relative_to(annotations_root.resolve())
+                is_inside_annotations = True
+            except (ValueError, OSError):
+                is_inside_annotations = False
+
+        if project_dir is not None and project_dir.exists() and is_inside_annotations:
             try:
                 shutil.rmtree(project_dir)
                 logging.info(f"成功删除项目目录: {project_dir}")
@@ -556,47 +569,38 @@ def get_image_file(
     logging.info(f"get_image_file: image_path={image_path_str}, image_name={image_name_str}, project_directory={image_directory_str}")
     
     image_file_path = None
-    
-    if image_path_str.startswith('datasets/'):
-        # 如果路径已经包含datasets，直接使用
-        image_file_path = Path("app/static") / image_path_str
-        logging.info(f"get_image_file: Using datasets path: {image_file_path}")
-    elif Path(image_path_str).is_absolute():
-        # 如果是绝对路径，直接使用
-        image_file_path = Path(image_path_str)
-        logging.info(f"get_image_file: Using absolute path: {image_file_path}")
-    else:
-        # 首先检查image_path是否只包含文件名（没有路径分隔符）
-        if Path(image_path_str).name == image_path_str:
-            # 如果image_path只包含文件名，则使用项目的image_directory和image_path组合
-            # 注意：这里使用image_path而不是image_name，因为两者应该是相同的
-            if image_directory_str and image_path_str:
-                # 修复Windows路径问题：规范化路径分隔符
-                image_file_path = Path(image_directory_str) / image_path_str
-                # 尝试使用os.path.normpath来处理跨平台路径
-                import os
-                normalized_path = os.path.normpath(str(image_file_path))
-                image_file_path = Path(normalized_path)
-                logging.info(f"get_image_file: Using project_dir + image_path: {image_file_path}")
+
+    # image_path 的可能形态（按真实数据分布）：
+    #   1. 裸文件名（"1071.png"）—— 实测 2858/2858 行全是这种，需与项目目录拼接
+    #   2. 含目录层级的相对路径 —— 相对 output 根
+    #   3. 绝对路径 —— 历史遗留数据
+    #
+    # 注意 image_path 列刻意保持普通 String（非 RelPathType）：它存的是相对
+    # 「所属项目 image_directory」的路径，而不是相对 output 根，故必须在此手工拼接。
+    # 而 project.image_directory 是 RelPathType 列，ORM 读出来已是绝对路径。
+    project_dir = output_paths.resolve(image_directory_str) if image_directory_str else None
+
+    if image_path_str and Path(image_path_str.replace("\\", "/")).name == image_path_str:
+        # 裸文件名：项目目录 + 文件名
+        if project_dir:
+            image_file_path = project_dir / image_path_str
+            logging.info(f"get_image_file: project_dir + image_path: {image_file_path}")
+    elif image_path_str:
+        # 含目录层级：可能是相对 output 根的相对路径，也可能是旧的绝对路径，
+        # 统一交给 resolve()（它同时负责把旧绝对路径重挂到当前 base_dir）。
+        # 绝不能直接 Path(image_path_str)：相对路径会按**进程工作目录**解析，
+        # 不报错却静默找错文件。
+        image_file_path = output_paths.resolve(image_path_str)
+        logging.info(f"get_image_file: resolved image_path: {image_file_path}")
+
+    # 兜底：改用 image_name 与项目目录再拼一次
+    if (not image_file_path or not image_file_path.exists()) and project_dir and image_name_str:
+        fallback_path = project_dir / image_name_str
+        logging.info(f"get_image_file: trying fallback path: {fallback_path}")
+        if fallback_path.exists():
+            image_file_path = fallback_path
         else:
-            # 否则先尝试直接使用image_path作为相对路径
-            image_file_path = Path(image_path_str)
-            logging.info(f"get_image_file: Using direct image_path: {image_file_path}")
-            
-        # 如果文件不存在，尝试使用项目的image_directory和image_path组合
-        if not image_file_path or not image_file_path.exists():
-            image_path_str_fallback = str(image.image_name) if image.image_name is not None else ""
-            if image_directory_str and image_path_str_fallback:
-                # 修复Windows路径问题：规范化路径分隔符
-                fallback_path = Path(image_directory_str) / image_path_str_fallback
-                import os
-                normalized_fallback_path = os.path.normpath(str(fallback_path))
-                fallback_path = Path(normalized_fallback_path)
-                logging.info(f"get_image_file: Trying fallback path: {fallback_path}")
-                if fallback_path.exists():
-                    image_file_path = fallback_path
-                else:
-                    logging.info(f"get_image_file: Fallback path does not exist")
+            logging.info(f"get_image_file: Fallback path does not exist")
     
     if not image_file_path or not image_file_path.exists():
         logging.info(f"get_image_file: Final path does not exist: {image_file_path}")
@@ -758,11 +762,69 @@ def merge_annotation_projects(
 # 批量预标注（v1：SAM3 文本批量；YOLO 留作 v1.1）
 # ========================================================================
 
+# 多边形简化容差的合法区间：(0, POLYGON_TOLERANCE_MAX]
+# 下限必须**严格大于 0**：epsilon = tolerance × 轮廓周长，tolerance=0 意味着
+# approxPolyDP 的 epsilon 为 0，即**零简化** —— 正是"单实例 452 顶点"那个缺陷本身。
+# 因此 0 / 负数 / NaN / inf 一律夹到正下限，绝不放行。
+POLYGON_TOLERANCE_MIN = 0.001
+POLYGON_TOLERANCE_MAX = 0.2
+POLYGON_TOLERANCE_DEFAULT = 0.01
+
+
+def _clamp_polygon_tolerance(value: Any) -> float:
+    """把任意外部输入夹进 (0, POLYGON_TOLERANCE_MAX]，并在夹紧时告警。
+
+    刻意**夹紧而不是抛 400**：这个参数只影响多边形疏密，不影响任务能否完成，
+    为它 500/400 掉一个跑几百张图的后台任务是不划算的。
+    但夹紧是**强制**的 —— 恶意或手滑的客户端不能借此恢复零简化。
+
+    非数值 / NaN / inf 落回默认值 0.01（而不是下限），因为这类输入表达的是
+    "没给出有效意图"，用默认值比用极端下限更贴合语义。
+    """
+    try:
+        tolerance = float(value)
+    except (TypeError, ValueError):
+        logging.warning(
+            f"[BatchPreAnnotate] polygon_tolerance={value!r} 非数值，回落为默认 {POLYGON_TOLERANCE_DEFAULT}"
+        )
+        return POLYGON_TOLERANCE_DEFAULT
+
+    if not math.isfinite(tolerance):
+        logging.warning(
+            f"[BatchPreAnnotate] polygon_tolerance={value!r} 非有限数，回落为默认 {POLYGON_TOLERANCE_DEFAULT}"
+        )
+        return POLYGON_TOLERANCE_DEFAULT
+
+    if tolerance <= 0:
+        logging.warning(
+            f"[BatchPreAnnotate] polygon_tolerance={tolerance} ≤ 0 会关闭多边形简化，"
+            f"已夹到下限 {POLYGON_TOLERANCE_MIN}"
+        )
+        return POLYGON_TOLERANCE_MIN
+
+    if tolerance > POLYGON_TOLERANCE_MAX:
+        logging.warning(
+            f"[BatchPreAnnotate] polygon_tolerance={tolerance} 超过上限，"
+            f"已夹到 {POLYGON_TOLERANCE_MAX}"
+        )
+        return POLYGON_TOLERANCE_MAX
+
+    return tolerance
+
+
 def _run_batch_pre_annotate(project_id: str, mode: str, sam3_text_mapping: list,
                              sam3_imgsz: int, sam3_half_precision: bool,
-                             device: str = "auto"):
-    """后台任务：跑批量预标注（独立 DB session，因为请求 session 已关闭）"""
+                             device: str = "auto",
+                             polygon_tolerance: float = POLYGON_TOLERANCE_DEFAULT):
+    """后台任务：跑批量预标注（独立 DB session，因为请求 session 已关闭）
+
+    polygon_tolerance 的夹紧**只在这里做一次**。这是通往
+    `AnnotationService.batch_pre_annotate` 的唯一入口，所以夹在这里没有旁路：
+    HTTP 端点、直接调用、将来任何新的调用方都必须经过此处。
+    """
     from app.db.session import SessionLocal
+
+    safe_tolerance = _clamp_polygon_tolerance(polygon_tolerance)
 
     db = SessionLocal()
     try:
@@ -775,6 +837,7 @@ def _run_batch_pre_annotate(project_id: str, mode: str, sam3_text_mapping: list,
             sam3_imgsz=sam3_imgsz,
             sam3_half_precision=sam3_half_precision,
             device=device,
+            polygon_tolerance=safe_tolerance,
         )
     except Exception as e:
         logging.error(f"批量预标注后台任务异常: project_id={project_id}, err={e}", exc_info=True)
@@ -798,6 +861,7 @@ def start_batch_pre_annotate(
     sam3_imgsz: int = Body(512),
     sam3_half_precision: bool = Body(False),
     device: str = Body("auto"),
+    polygon_tolerance: float = Body(POLYGON_TOLERANCE_DEFAULT),
     db: Session = Depends(get_db),
 ):
     """
@@ -806,6 +870,7 @@ def start_batch_pre_annotate(
     v1 仅支持 sam3 模式 + 实例分割项目。
 
     device: "auto" (按 ultralytics 默认选 GPU/CPU) / "cpu" / "cuda:0" / "cuda:1" ...
+    polygon_tolerance: 多边形简化容差，服务端强制夹进 (0, 0.2]，见 _clamp_polygon_tolerance。
     """
 
     # 验证项目存在
@@ -867,6 +932,7 @@ def start_batch_pre_annotate(
         sam3_imgsz=sam3_imgsz,
         sam3_half_precision=sam3_half_precision,
         device=device,
+        polygon_tolerance=polygon_tolerance,
     )
 
     # 立刻占位进度（前端首次轮询不会拿到 404）

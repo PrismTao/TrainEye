@@ -3003,12 +3003,12 @@
                 </div>
                 <div class="card-body">
                     <div class="row">
-                        <div class="col-md-4 mb-3">
+                        <div class="col-md-3 mb-3">
                             <label class="form-label">图像尺寸</label>
                             <input type="number" class="form-control" id="batch-pre-annotate-imgsz" value="512" min="256" max="2048" step="64">
                             <div class="form-text">CPU 建议 512，GPU 可用 1024</div>
                         </div>
-                        <div class="col-md-4 mb-3">
+                        <div class="col-md-3 mb-3">
                             <label class="form-label">计算设备</label>
                             <select class="form-select" id="batch-pre-annotate-device">
                                 <option value="auto" selected>自动（推荐）</option>
@@ -3016,13 +3016,18 @@
                             </select>
                             <div class="form-text" id="batch-pre-annotate-device-hint">检测中...</div>
                         </div>
-                        <div class="col-md-4 mb-3">
+                        <div class="col-md-3 mb-3">
                             <label class="form-label">半精度（仅 GPU）</label>
                             <div class="form-check mt-2">
                                 <input class="form-check-input" type="checkbox" id="batch-pre-annotate-half">
                                 <label class="form-check-label" for="batch-pre-annotate-half" title="FP16，省显存；CPU 推理务必关闭">启用 FP16</label>
                             </div>
                             <div class="form-text">CPU 模式下自动禁用</div>
+                        </div>
+                        <div class="col-md-3 mb-3">
+                            <label class="form-label">多边形简化容差</label>
+                            <input type="number" class="form-control" id="batch-pre-annotate-tolerance" value="0.01" min="0.001" max="0.2" step="0.001">
+                            <div class="form-text">越大顶点越少（好改），越小越贴合原形状</div>
                         </div>
                     </div>
                     <div class="alert alert-info mb-0" role="alert">
