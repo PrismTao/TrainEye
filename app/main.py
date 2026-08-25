@@ -1,6 +1,8 @@
 import logging
 import threading
-from fastapi import FastAPI, Request, Depends
+from typing import Optional
+
+from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse
@@ -136,7 +138,7 @@ async def startup_event():
         start_cleanup()
         logger.info("Upload status cleanup task started")
     except Exception as e:
-        logger.error(f"Database connection failed: {e}")
+        logger.error(f"应用启动初始化失败: {e}", exc_info=True)
 
 # Set up CORS
 app.add_middleware(
@@ -215,36 +217,38 @@ async def get_js(file_path: str):
 async def get_favicon():
     return FileResponse("app/static/favicon.ico")
 
+def _load_index_html() -> HTMLResponse:
+    """读取主页面。文件缺失或不可读属于服务端故障，不得当作认证失败静默处理。"""
+    with open("app/static/index.html", "r", encoding="utf-8") as f:
+        return HTMLResponse(content=f.read())
+
+
+def _authenticate_or_none(token: str, source: str) -> Optional[User]:
+    """校验Token：认证失败返回None，其余异常（如数据库故障）向上抛出。"""
+    db = next(get_db())
+    try:
+        return get_current_user(db=db, token=token)
+    except HTTPException as e:
+        logger.info(f"{source}认证失败，跳转登录页: {e.detail}")
+        return None
+    finally:
+        db.close()
+
+
 @app.get("/", response_class=HTMLResponse)
 async def root(request: Request):
     # 检查请求头中是否有Authorization
     auth_header = request.headers.get("Authorization")
-    if auth_header:
-        try:
-            # 尝试获取当前用户，如果成功则返回主页面
-            db = next(get_db())
-            user = get_current_user(db=db, token=auth_header.replace("Bearer ", ""))
-            if user:
-                with open("app/static/index.html", "r", encoding="utf-8") as f:
-                    html_content = f.read()
-                return HTMLResponse(content=html_content)
-        except Exception:
-            # 认证失败，重定向到登录页面
-            pass
-    
+    if auth_header and _authenticate_or_none(
+        auth_header.replace("Bearer ", ""), "Authorization头"
+    ):
+        return _load_index_html()
+
     # 检查Cookie中是否有token（备用认证方式）
-    cookies = request.cookies
-    if "access_token" in cookies:
-        try:
-            db = next(get_db())
-            user = get_current_user(db=db, token=cookies["access_token"])
-            if user:
-                with open("app/static/index.html", "r", encoding="utf-8") as f:
-                    html_content = f.read()
-                return HTMLResponse(content=html_content)
-        except Exception:
-            pass
-    
+    cookie_token = request.cookies.get("access_token")
+    if cookie_token and _authenticate_or_none(cookie_token, "Cookie"):
+        return _load_index_html()
+
     # 没有认证信息或认证失败，重定向到登录页面
     return RedirectResponse(url="/login")
 

@@ -2,6 +2,7 @@
 系统资源监控服务
 用于定期收集和存储系统资源使用情况
 """
+import logging
 import psutil
 import time
 import threading
@@ -11,6 +12,8 @@ from datetime import datetime, timedelta
 from typing import Dict, List
 from sqlalchemy.orm import Session
 from app.db.session import SessionLocal
+
+logger = logging.getLogger(__name__)
 
 class SystemMonitor:
     """系统资源监控器"""
@@ -38,9 +41,9 @@ class SystemMonitor:
         self.monitor_thread = threading.Thread(target=self._monitor_loop)
         self.monitor_thread.daemon = True
         self.monitor_thread.start()
-        print("系统资源监控服务已启动")
+        logger.info("系统资源监控服务已启动")
         if self.netdata_available:
-            print("检测到NETDATA，将优先使用其数据")
+            logger.info("检测到NETDATA，将优先使用其数据")
 
     def stop(self):
         """停止监控线程"""
@@ -48,19 +51,19 @@ class SystemMonitor:
         if self.monitor_thread:
             self.monitor_thread.join(timeout=5)
             self.monitor_thread = None
-        print("系统资源监控服务已停止")
+        logger.info("系统资源监控服务已停止")
 
     def enable(self):
         """启用监控服务"""
         self.enabled = True
-        print("系统资源监控服务已启用")
+        logger.info("系统资源监控服务已启用")
 
     def disable(self):
         """禁用监控服务"""
         self.enabled = False
         if self.running:
             self.stop()
-        print("系统资源监控服务已禁用")
+        logger.info("系统资源监控服务已禁用")
 
     def is_enabled(self):
         """检查监控服务是否启用"""
@@ -78,8 +81,8 @@ class SystemMonitor:
                 
                 # 按照设定的间隔收集数据
                 time.sleep(self.collect_interval)
-            except Exception as e:
-                print(f"系统资源监控循环出错: {e}")
+            except Exception:
+                logger.error("系统资源监控循环出错", exc_info=True)
                 time.sleep(self.collect_interval)
 
     def _collect_system_resources(self) -> Dict:
@@ -147,8 +150,8 @@ class SystemMonitor:
                         "memory_percent": memory_percent
                     })
             except Exception as e:
-                # 如果没有GPU或无法获取GPU信息，则忽略
-                pass
+                # 没有GPU或无法获取GPU信息不影响其余指标，但需记录原因
+                logger.debug(f"获取GPU信息失败，已跳过GPU指标: {e}")
             
             return {
                 "timestamp": datetime.now().isoformat(),
@@ -161,8 +164,8 @@ class SystemMonitor:
                 "network": network_info,
                 "gpu": gpu_info
             }
-        except Exception as e:
-            print(f"收集系统资源信息时出错: {e}")
+        except Exception:
+            logger.error("收集系统资源信息时出错", exc_info=True)
             return {}
 
     def _store_data(self, data: Dict):
@@ -188,13 +191,13 @@ class SystemMonitor:
             response = requests.get(f"{self.netdata_url}/api/v1/info", timeout=2)
             if response.status_code == 200:
                 self.netdata_available = True
-                print("NETDATA检测成功")
+                logger.info("NETDATA检测成功")
             else:
                 self.netdata_available = False
-                print("NETDATA检测失败: 状态码", response.status_code)
+                logger.info(f"NETDATA不可用，状态码: {response.status_code}")
         except Exception as e:
             self.netdata_available = False
-            print(f"NETDATA检测失败: {e}")
+            logger.info(f"NETDATA不可用，使用本地psutil采集: {e}")
 
     def _save_to_file(self):
         """保存数据到文件"""
@@ -219,8 +222,8 @@ class SystemMonitor:
                 
             # 清空内存存储
             self.data_storage = []
-        except Exception as e:
-            print(f"保存监控数据到文件时出错: {e}")
+        except Exception:
+            logger.error(f"保存监控数据到文件时出错: {self.storage_file}", exc_info=True)
 
     def get_recent_data(self, count: int = 100, minutes: int = 60) -> List[Dict]:
         """获取最近的监控数据"""
@@ -250,8 +253,8 @@ class SystemMonitor:
                 return filtered_data
             else:
                 return self.data_storage[-count:]
-        except Exception as e:
-            print(f"读取监控数据时出错: {e}")
+        except Exception:
+            logger.error("读取监控数据时出错，回退到内存数据", exc_info=True)
             return self.data_storage[-count:]
     
     def _get_netdata_data(self, minutes: int = 60, count: int = 100) -> List[Dict]:
@@ -310,8 +313,8 @@ class SystemMonitor:
             # 这里简化处理，实际实现需要根据NETDATA API响应格式进行调整
             # 暂时返回空列表，后续需要完善
             return []
-        except Exception as e:
-            print(f"从NETDATA获取数据时出错: {e}")
+        except Exception:
+            logger.error("从NETDATA获取数据时出错", exc_info=True)
             return []
     
     def _sample_data(self, data: List[Dict], count: int) -> List[Dict]:
@@ -349,8 +352,8 @@ class SystemMonitor:
                     filtered_data.append(data)
             
             return filtered_data
-        except Exception as e:
-            print(f"根据时间范围读取监控数据时出错: {e}")
+        except Exception:
+            logger.error("根据时间范围读取监控数据时出错", exc_info=True)
             return []
 
 # 创建全局系统监控器实例

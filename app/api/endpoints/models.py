@@ -12,6 +12,7 @@ import shutil
 import json
 from pydantic import BaseModel
 from app.services.model_cache import model_cache
+from app.utils.file_utils import remove_temp_path
 
 from tools.import_default_models import import_default_models
 
@@ -600,12 +601,8 @@ def unified_prune_model(
         
         # 创建检查点字典
         # 安全地获取原始模型属性
-        try:
-            original_nc = getattr(yolo_model.model, 'nc', None)
-            original_names = getattr(yolo_model.model, 'names', None)
-        except:
-            original_nc = None
-            original_names = None
+        original_nc = getattr(yolo_model.model, 'nc', None)
+        original_names = getattr(yolo_model.model, 'names', None)
         
         ckpt = {
             'model': pruned_model.float(),  # 使用float()保持标准精度
@@ -671,11 +668,8 @@ def unified_prune_model(
             }
         except Exception as e:
             # 如果数据库操作失败，删除已保存的模型文件
-            try:
-                if os.path.exists(new_model_path):
-                    os.remove(new_model_path)
-            except:
-                pass  # 忽略删除失败
+            if os.path.exists(new_model_path):
+                remove_temp_path(new_model_path)
             db.rollback()
             raise HTTPException(status_code=500, detail=f"模型保存失败: {str(e)}")
         

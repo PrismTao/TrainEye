@@ -1,3 +1,5 @@
+import logging
+
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from jose import jwt, JWTError
@@ -5,6 +7,8 @@ from jose import jwt, JWTError
 from app.db.session import SessionLocal
 from app.models.audit_log import AuditLog
 from app.api.deps import SECRET_KEY, ALGORITHM
+
+logger = logging.getLogger(__name__)
 
 SENSITIVE_PREFIXES = ['/api/auth/users', '/api/models', '/api/settings', '/api/training', '/api/tools']
 
@@ -22,8 +26,8 @@ class AuditMiddleware(BaseHTTPMiddleware):
                     try:
                         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
                         username = payload.get('sub')
-                    except JWTError:
-                        pass
+                    except JWTError as e:
+                        logger.debug(f"审计日志无法解析Token，记录为匿名操作: {e}")
 
                 db = SessionLocal()
                 try:
@@ -41,6 +45,9 @@ class AuditMiddleware(BaseHTTPMiddleware):
                     db.commit()
                 except Exception:
                     db.rollback()
+                    logger.error(
+                        f"写入审计日志失败: {request.method} {path}", exc_info=True
+                    )
                 finally:
                     db.close()
 

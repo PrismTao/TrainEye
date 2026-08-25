@@ -1,3 +1,4 @@
+import logging
 import os
 import shutil
 import zipfile
@@ -19,6 +20,8 @@ from app.crud import dataset
 from app.models.dataset import Dataset
 from app.schemas.dataset import DatasetCreate, DatasetUpdate
 from app.services.upload_service import upload_manager, process_dataset_files as upload_process_dataset_files
+
+logger = logging.getLogger(__name__)
 
 # 导入目录路径
 IMPORT_DIR = Path("datasets_import")
@@ -1120,13 +1123,10 @@ def browse_filesystem(path: Optional[str] = None) -> Dict[str, Any]:
     # 检查路径是否在允许的范围内
     allowed = False
     for root in ALLOWED_ROOTS:
-        try:
-            # 检查path_obj是否是root或者是root的子目录
-            if str(path_obj).startswith(str(root)):
-                allowed = True
-                break
-        except Exception:
-            continue
+        # 检查path_obj是否是root或者是root的子目录
+        if str(path_obj).startswith(str(root)):
+            allowed = True
+            break
 
     if not allowed:
         raise HTTPException(
@@ -1323,8 +1323,9 @@ def register_external_dataset(
                 file_classes = [line.strip() for line in f.readlines() if line.strip()]
                 if file_classes:
                     classes = file_classes
-        except Exception:
-            pass
+        except (OSError, UnicodeDecodeError) as e:
+            # 读不到已有类别时会回退到默认类别并覆写文件，必须告警
+            logger.warning(f"读取类别文件失败，将使用默认类别 {classes_file}: {e}")
 
     # 确保类别文件存在
     with open(classes_file, "w", encoding="utf-8") as f:

@@ -1,3 +1,4 @@
+import logging
 import os
 import uuid
 import re
@@ -15,6 +16,8 @@ from app.core.config import settings
 from app.crud import detection_task, model
 from app.models.detection_task import DetectionTask
 from app.schemas.detection_task import DetectionTaskCreate, DetectionTaskUpdate
+
+logger = logging.getLogger(__name__)
 
 
 def _bbox_iou(box1: List[float], box2: List[float]) -> float:
@@ -505,18 +508,25 @@ async def _create_video_detection_task(
                 },
             )
         except Exception as e:
-            detection_task.update(
-                db_session,
-                db_obj=db_task,
-                obj_in={"status": "failed", "parameters": {**parameters, "error": str(e)}},
-            )
-            print(f"Video detection failed: {e}")
+            logger.error(f"视频检测任务 {task_id} 失败: {e}", exc_info=True)
+            try:
+                detection_task.update(
+                    db_session,
+                    db_obj=db_task,
+                    obj_in={"status": "failed", "parameters": {**parameters, "error": str(e)}},
+                )
+            except Exception:
+                logger.error(
+                    f"无法将视频检测任务 {task_id} 标记为失败，任务状态可能停留在运行中",
+                    exc_info=True,
+                )
         finally:
             try:
                 os.remove(str(input_path))
                 input_path.parent.rmdir()
-            except OSError:
-                pass
+            except OSError as e:
+                # 清理失败不影响任务结果，但需记录以便发现临时目录堆积
+                logger.warning(f"清理视频检测临时文件失败 {input_path}: {e}")
             db_session.close()
 
     # 启动后台线程
@@ -616,17 +626,14 @@ def get_detection_result(db: Session, task_id: str) -> Dict[str, Any]:
                 "detections": detections,
                 "count": len(detections),
             })
-        except Exception as e:
-            print(f"Error loading detection result {json_path}: {e}")
+        except (OSError, ValueError) as e:
+            # 单张结果文件损坏不影响其余结果，但必须记录
+            logger.error(f"读取检测结果失败 {json_path}: {e}", exc_info=True)
 
     # 获取推理时间
     inference_time_ms = 0
-    if hasattr(db_task, "parameters") and db_task.parameters:
-        try:
-            inference_time_ms = db_task.parameters.get("inference_time_ms", 0)
-        except Exception as e:
-            print(f"Error getting inference time from parameters: {e}")
-            inference_time_ms = 0
+    if isinstance(getattr(db_task, "parameters", None), dict):
+        inference_time_ms = db_task.parameters.get("inference_time_ms", 0)
 
     return {
         "status": "completed",

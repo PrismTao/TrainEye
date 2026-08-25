@@ -1,12 +1,15 @@
 """
 File utility functions for handling uploads and temporary files.
 """
+import logging
 import os
 import uuid
 import shutil
 from pathlib import Path
 from typing import Optional
 from fastapi import UploadFile
+
+logger = logging.getLogger(__name__)
 
 async def save_upload_file_temp(upload_file: UploadFile, temp_dir: Path) -> Path:
     """
@@ -81,6 +84,27 @@ def get_temp_file_path(filename: str, temp_dir: Path, prefix: Optional[str] = No
     # Create the full path
     return temp_dir / temp_filename
 
+def remove_temp_path(path) -> bool:
+    """删除临时文件或目录。
+
+    清理失败不应中断主流程，但必须留下日志，否则临时目录会默默膨胀。
+
+    Returns:
+        True 表示路径已不存在或删除成功，False 表示删除失败
+    """
+    target = Path(path)
+    try:
+        if target.is_dir():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+        return True
+    except FileNotFoundError:
+        return True
+    except OSError as e:
+        logger.warning(f"清理临时路径失败 {target}: {e}")
+        return False
+
 def cleanup_temp_files(temp_dir: Path, max_age_hours: int = 24) -> int:
     """
     Clean up temporary files older than the specified age.
@@ -108,7 +132,8 @@ def cleanup_temp_files(temp_dir: Path, max_age_hours: int = 24) -> int:
                 try:
                     os.remove(file_path)
                     removed_count += 1
-                except Exception:
-                    pass
+                except OSError as e:
+                    # 单个文件删除失败不中断清理，但需可观测，否则临时目录会默默涨满
+                    logger.warning(f"删除临时文件失败 {file_path}: {e}")
     
     return removed_count
