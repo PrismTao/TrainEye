@@ -1,3 +1,4 @@
+import logging
 from typing import List, Optional, Dict, Any
 import os
 import subprocess
@@ -13,6 +14,8 @@ from app.services import training_service
 from app.services.training_service import DeviceManager, is_valid_uuid
 from app.services.ascend_service import AscendDeviceManager
 from app.services import model_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -890,11 +893,13 @@ def upload_model_to_management(
             if isinstance(task.parameters, dict):
                 task_type = task.parameters.get('task_type', 'detect')
             else:
-                import json
                 try:
                     params_dict = json.loads(task.parameters)
                     task_type = params_dict.get('task_type', 'detect')
-                except:
+                except (json.JSONDecodeError, TypeError, AttributeError) as e:
+                    logger.warning(
+                        f"训练任务 {task.id} 的参数无法解析，使用默认任务类型 detect: {e}"
+                    )
                     task_type = 'detect'
         
         # 准备模型数据

@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List, Dict, Any
@@ -7,6 +9,8 @@ from datetime import datetime
 
 from app.db.session import get_db
 from app.services.monitoring_service import system_monitor
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -76,8 +80,8 @@ def get_system_resources():
                     "memory_percent": memory_percent
                 })
         except Exception as e:
-            # 如果没有GPU或无法获取GPU信息，则忽略
-            pass
+            # 没有GPU或pynvml不可用属于正常情况，不影响其余指标，但需留下日志
+            logger.debug(f"获取GPU信息失败，返回结果中不包含GPU: {e}", exc_info=True)
         
         return {
             "timestamp": datetime.now().isoformat(),

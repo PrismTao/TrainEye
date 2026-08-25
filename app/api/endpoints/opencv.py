@@ -13,7 +13,7 @@ from pathlib import Path
 from app.db.session import get_db
 from app.core.config import settings
 from app.services.opencv_service import opencv_service
-from app.utils.file_utils import save_upload_file_temp, get_temp_file_path
+from app.utils.file_utils import save_upload_file_temp, get_temp_file_path, remove_temp_path
 
 router = APIRouter()
 
@@ -91,10 +91,7 @@ async def preprocess_image(
     finally:
         # 清理临时文件
         if 'temp_file' in locals():
-            try:
-                os.remove(temp_file)
-            except:
-                pass
+            remove_temp_path(temp_file)
 
 
 @router.post("/batch-process")
@@ -205,10 +202,7 @@ async def analyze_image(
     finally:
         # 清理临时文件
         if 'temp_file' in locals():
-            try:
-                os.remove(temp_file)
-            except:
-                pass
+            remove_temp_path(temp_file)
 
 
 @router.post("/augment-dataset")
@@ -362,10 +356,7 @@ async def compare_images(
     finally:
         # 清理临时文件
         for temp_file in locals().get('temp_files', []):
-            try:
-                os.remove(temp_file)
-            except:
-                pass
+            remove_temp_path(temp_file)
 
 
 @router.post("/draw-boxes")
@@ -429,10 +420,7 @@ async def draw_bounding_boxes(
     finally:
         # 清理临时文件
         if 'temp_file' in locals():
-            try:
-                os.remove(temp_file)
-            except:
-                pass
+            remove_temp_path(temp_file)
 
 
 @router.post("/advanced-augmentation")
@@ -563,14 +551,8 @@ async def advanced_augmentation(
     finally:
         # 清理临时文件
         for temp_file in locals().get('temp_files', []):
-            try:
-                os.remove(temp_file)
-            except:
-                pass
+            remove_temp_path(temp_file)
 
         # 清理临时目录
         if 'temp_dir' in locals():
-            try:
-                shutil.rmtree(temp_dir)
-            except:
-                pass
+            remove_temp_path(temp_dir)

@@ -1,4 +1,5 @@
 """Training service module"""
+import logging
 import os
 import sys
 import time
@@ -26,6 +27,8 @@ from app.db.session import SessionLocal
 from app.models.training_task import TrainingTask
 from app.schemas.training_task import TrainingTaskCreate, TrainingTaskUpdate
 from app.services.ascend_service import AscendDeviceManager
+
+logger = logging.getLogger(__name__)
 
 # UUID验证正则表达式
 UUID_PATTERN = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
@@ -72,7 +75,10 @@ def _monitor_training_process(db_factory, task_id: str, training_process: subpro
             finally:
                 db.close()
         except Exception:
-            pass
+            logger.error(
+                f"无法将任务 {task_id} 标记为失败，任务状态可能停留在运行中",
+                exc_info=True,
+            )
 
 
 # 屏蔽 NVIDIA 特有 API
@@ -1556,12 +1562,11 @@ def get_training_logs(db: Session, task_id: str) -> Dict[str, Any]:
                 if os.name == 'nt':
                     import subprocess
                     try:
-                        subprocess.check_output(f'tasklist /FI "PID eq {pid}"', shell=True)
                         output = subprocess.check_output(f'tasklist /FI "PID eq {pid}"', shell=True).decode()
                         if str(pid) in output:
                             is_running = True
-                    except:
-                        pass
+                    except (subprocess.SubprocessError, OSError, UnicodeDecodeError) as e:
+                        logger.warning(f"检查进程 {pid} 是否存活失败(tasklist): {e}")
                 # 在Unix/Linux上检查进程
                 else:
                     try:
@@ -1569,8 +1574,8 @@ def get_training_logs(db: Session, task_id: str) -> Dict[str, Any]:
                         result = subprocess.run(['ps', '-p', str(pid)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                         if result.returncode == 0:
                             is_running = True
-                    except:
-                        pass
+                    except (subprocess.SubprocessError, OSError) as e:
+                        logger.warning(f"检查进程 {pid} 是否存活失败(ps): {e}")
 
                 if is_running:
                     log_output = f"训练进程正在运行 (PID: {pid})，但尚未生成日志文件。请稍后再查看"

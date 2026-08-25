@@ -13,6 +13,7 @@ from app.schemas.annotation import (
     ProjectStats, ExportRequest, MergeProjectsRequest
 )
 from app.services.annotation_service import AnnotationService
+from app.utils.file_utils import remove_temp_path
 
 router = APIRouter()
 
@@ -263,14 +264,7 @@ def export_annotations(
     # 返回文件下载响应
     filename = f"{project.name}_export.zip"
     
-    # 添加清理任务
-    def cleanup_file(file_path: str):
-        try:
-            os.unlink(file_path)
-        except:
-            pass
-    
-    background_tasks.add_task(cleanup_file, temp_zip_path)
+    background_tasks.add_task(remove_temp_path, temp_zip_path)
     
     return FileResponse(
         path=temp_zip_path,
@@ -402,11 +396,7 @@ def create_project_with_folder(
     
     finally:
         # 清理临时文件
-        import os
-        try:
-            os.unlink(temp_zip_path)
-        except:
-            pass
+        remove_temp_path(temp_zip_path)
 
 @router.get("/browse-directories")
 def browse_directories(path: str = ""): 

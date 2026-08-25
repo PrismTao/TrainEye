@@ -74,17 +74,17 @@ class ModelCacheManager:
     @staticmethod
     def _release_model(path: str, model):
         """释放单个模型资源：删除引用 + 清理 GPU 缓存。"""
-        try:
-            del model
-        except Exception:
-            pass
+        del model
         try:
             import torch
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
                 logger.info(f"GPU 缓存已清理 (释放模型: {path})")
+        except ImportError:
+            logger.debug("未安装 torch，跳过 GPU 缓存清理")
         except Exception:
-            pass
+            # 清理失败会导致显存无法回收，必须记录以便排查 OOM
+            logger.warning(f"清理 GPU 缓存失败 (释放模型: {path})", exc_info=True)
 
 
 # 全局单例

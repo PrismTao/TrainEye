@@ -1,6 +1,7 @@
 """
 视频处理 API 端点 - 提供视频处理和分析功能
 """
+import logging
 import os
 import json
 import uuid
@@ -13,7 +14,9 @@ from pathlib import Path
 from app.db.session import get_db
 from app.core.config import settings
 from app.services.opencv_service import opencv_service
-from app.utils.file_utils import save_upload_file_temp, get_temp_file_path
+from app.utils.file_utils import save_upload_file_temp, get_temp_file_path, remove_temp_path
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -58,11 +61,8 @@ async def get_video_info(
         raise HTTPException(status_code=500, detail=f"获取视频信息失败: {str(e)}")
     finally:
         # 清理临时文件
-        if temp_file and os.path.exists(str(temp_file)):
-            try:
-                os.remove(str(temp_file))
-            except:
-                pass
+        if temp_file:
+            remove_temp_path(temp_file)
 
 
 @router.post("/extract-frames")
@@ -122,20 +122,15 @@ async def extract_frames(
                     }, f, indent=2)
                 
                 # 清理临时文件
-                try:
-                    os.remove(temp_file_path)
-                except:
-                    pass
+                remove_temp_path(temp_file_path)
             except Exception as e:
-                # 记录错误
-                with open(output_dir / "error.txt", "w") as f:
+                # 记录错误：写入任务目录供前端查询，同时写入服务端日志便于排查
+                logger.error(f"提取帧失败 (extraction_id={extraction_id}): {e}", exc_info=True)
+                with open(output_dir / "error.txt", "w", encoding="utf-8") as f:
                     f.write(f"提取帧失败: {str(e)}")
                 
                 # 清理临时文件
-                try:
-                    os.remove(temp_file_path)
-                except:
-                    pass
+                remove_temp_path(temp_file_path)
         
         # 添加后台任务
         if temp_file:
@@ -150,11 +145,8 @@ async def extract_frames(
         }
     except Exception as e:
         # 清理临时文件
-        if temp_file and os.path.exists(str(temp_file)):
-            try:
-                os.remove(str(temp_file))
-            except:
-                pass
+        if temp_file:
+            remove_temp_path(temp_file)
         raise HTTPException(status_code=500, detail=f"启动帧提取任务失败: {str(e)}")
 
 
@@ -274,7 +266,8 @@ async def get_frame(extraction_id: str, filename: str, width: Optional[int] = No
             
             return StreamingResponse(img_io, media_type="image/jpeg")
         except Exception as e:
-            # 如果处理失败，返回原始图片
+            # 缩放失败不影响取图，降级返回原图，但需记录原因
+            logger.warning(f"缩放帧图片失败，返回原图 {file_path}: {e}", exc_info=True)
             return FileResponse(path=file_path)
     
     return FileResponse(path=file_path)
@@ -365,20 +358,15 @@ async def detect_scenes(
                     }, f, indent=2)
                 
                 # 清理临时文件
-                try:
-                    os.remove(temp_file_path)
-                except:
-                    pass
+                remove_temp_path(temp_file_path)
             except Exception as e:
-                # 记录错误
-                with open(output_dir / "error.txt", "w") as f:
+                # 记录错误：写入任务目录供前端查询，同时写入服务端日志便于排查
+                logger.error(f"检测场景失败 (task_id={task_id}): {e}", exc_info=True)
+                with open(output_dir / "error.txt", "w", encoding="utf-8") as f:
                     f.write(f"检测场景失败: {str(e)}")
                 
                 # 清理临时文件
-                try:
-                    os.remove(temp_file_path)
-                except:
-                    pass
+                remove_temp_path(temp_file_path)
         
         # 添加后台任务
         if temp_file:
@@ -393,11 +381,8 @@ async def detect_scenes(
         }
     except Exception as e:
         # 清理临时文件
-        if temp_file and os.path.exists(str(temp_file)):
-            try:
-                os.remove(str(temp_file))
-            except:
-                pass
+        if temp_file:
+            remove_temp_path(temp_file)
         raise HTTPException(status_code=500, detail=f"启动场景检测任务失败: {str(e)}")
 
 
@@ -479,20 +464,15 @@ async def detect_motion(
                     }, f, indent=2)
                 
                 # 清理临时文件
-                try:
-                    os.remove(temp_file_path)
-                except:
-                    pass
+                remove_temp_path(temp_file_path)
             except Exception as e:
-                # 记录错误
-                with open(output_dir / "error.txt", "w") as f:
+                # 记录错误：写入任务目录供前端查询，同时写入服务端日志便于排查
+                logger.error(f"检测运动失败 (task_id={task_id}): {e}", exc_info=True)
+                with open(output_dir / "error.txt", "w", encoding="utf-8") as f:
                     f.write(f"检测运动失败: {str(e)}")
                 
                 # 清理临时文件
-                try:
-                    os.remove(temp_file_path)
-                except:
-                    pass
+                remove_temp_path(temp_file_path)
         
         # 添加后台任务
         if temp_file:
@@ -507,11 +487,8 @@ async def detect_motion(
         }
     except Exception as e:
         # 清理临时文件
-        if temp_file and os.path.exists(str(temp_file)):
-            try:
-                os.remove(str(temp_file))
-            except:
-                pass
+        if temp_file:
+            remove_temp_path(temp_file)
         raise HTTPException(status_code=500, detail=f"启动运动检测任务失败: {str(e)}")
 
 
@@ -627,10 +604,7 @@ async def create_dataset_from_video(
                     }, f, indent=2)
                 
                 # 清理临时文件
-                try:
-                    os.remove(temp_file_path)
-                except:
-                    pass
+                remove_temp_path(temp_file_path)
                 
                 # 导入数据集到系统
                 from app.services.dataset_service import import_external_dataset
@@ -654,7 +628,10 @@ async def create_dataset_from_video(
                         json.dump(info, f, indent=2)
                 except Exception as e:
                     # 记录导入错误
-                    with open(output_dir / "import_error.txt", "w") as f:
+                    logger.error(
+                        f"导入数据集失败 (dataset_id={dataset_id}): {e}", exc_info=True
+                    )
+                    with open(output_dir / "import_error.txt", "w", encoding="utf-8") as f:
                         f.write(f"导入数据集失败: {str(e)}")
                     
                     # 更新信息文件
@@ -667,15 +644,15 @@ async def create_dataset_from_video(
                     with open(output_dir / "info.json", "w") as f:
                         json.dump(info, f, indent=2)
             except Exception as e:
-                # 记录错误
-                with open(output_dir / "error.txt", "w") as f:
+                # 记录错误：写入任务目录供前端查询，同时写入服务端日志便于排查
+                logger.error(
+                    f"创建数据集失败 (dataset_id={dataset_id}): {e}", exc_info=True
+                )
+                with open(output_dir / "error.txt", "w", encoding="utf-8") as f:
                     f.write(f"创建数据集失败: {str(e)}")
                 
                 # 清理临时文件
-                try:
-                    os.remove(temp_file_path)
-                except:
-                    pass
+                remove_temp_path(temp_file_path)
         
         # 添加后台任务
         if temp_file:
@@ -690,11 +667,8 @@ async def create_dataset_from_video(
         }
     except Exception as e:
         # 清理临时文件
-        if temp_file and os.path.exists(str(temp_file)):
-            try:
-                os.remove(str(temp_file))
-            except:
-                pass
+        if temp_file:
+            remove_temp_path(temp_file)
         raise HTTPException(status_code=500, detail=f"启动数据集创建任务失败: {str(e)}")
 
 

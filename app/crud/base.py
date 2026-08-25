@@ -1,10 +1,25 @@
+import logging
 from typing import Any, Dict, Generic, List, Optional, Type, TypeVar, Union
 
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.session import Base
+
+logger = logging.getLogger(__name__)
+
+
+def commit_or_rollback(db: Session, operation: str) -> None:
+    """提交事务；失败时回滚会话并向上抛出，避免会话残留脏状态。"""
+    try:
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.error(f"数据库提交失败，已回滚: {operation}", exc_info=True)
+        raise
+
 
 ModelType = TypeVar("ModelType", bound=Base)
 CreateSchemaType = TypeVar("CreateSchemaType", bound=BaseModel)
@@ -53,7 +68,7 @@ class CRUDBase(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
         obj_in_data['owner_id'] = user_id
         db_obj = self.model(**obj_in_data)
         db.add(db_obj)
-        db.commit()
+        commit_or_rollback(db, f"create_for_user {self.model.__name__}")
         db.refresh(db_obj)
         return db_obj
 
@@ -91,7 +106,7 @@ class CRUDBase(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
         obj_in_data = jsonable_encoder(obj_in)
         db_obj = self.model(**obj_in_data)
         db.add(db_obj)
-        db.commit()
+        commit_or_rollback(db, f"create {self.model.__name__}")
         db.refresh(db_obj)
         return db_obj
 
@@ -106,7 +121,7 @@ class CRUDBase(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
         """
         db_obj = self.model(**obj_in)
         db.add(db_obj)
-        db.commit()
+        commit_or_rollback(db, f"create_with_fields {self.model.__name__}")
         db.refresh(db_obj)
         return db_obj
 
@@ -126,12 +141,14 @@ class CRUDBase(Generic[ModelType, CreateSchemaType, UpdateSchemaType]):
             if field in update_data:
                 setattr(db_obj, field, update_data[field])
         db.add(db_obj)
-        db.commit()
+        commit_or_rollback(db, f"update {self.model.__name__}")
         db.refresh(db_obj)
         return db_obj
 
     def remove(self, db: Session, *, id: Any) -> ModelType:
         obj = db.query(self.model).get(id)
+        if obj is None:
+            raise ValueError(f"{self.model.__name__} with id={id} not found")
         db.delete(obj)
-        db.commit()
+        commit_or_rollback(db, f"remove {self.model.__name__}")
         return obj
