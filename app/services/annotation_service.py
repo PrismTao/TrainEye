@@ -2567,6 +2567,7 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
         sam3_half_precision: bool = False,
         device: str = "auto",
         polygon_tolerance: float = 0.01,
+        overwrite: bool = False,
     ) -> Dict[str, Any]:
         """
         批量预标注。
@@ -2581,9 +2582,19 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
             device: 'auto' (按 ultralytics 默认选) / 'cpu' / 'cuda:0' / 'cuda:1' ...
             polygon_tolerance: 多边形简化强度（epsilon = tolerance × 轮廓周长），
                 透传给 mask_to_polygons；≤0 会被夹到正下限，无法关掉简化。
+            overwrite: **默认 False，且必须保持 False**。
+                `save_annotations` 是「整列替换」语义（见 :555-578 的 update_data），
+                所以对一张已经人工修正过的图片再跑一次批量预标注，
+                等于把人工修正**静默删掉** —— 不报错、不留痕、不可恢复。
+                而这些人工 polygon 正是负样本（LaMa）流水线的掩膜来源，
+                因此损失会一路蔓延到训练数据。
+                False 时：已有非空标注的图片被**跳过**（计入 skipped），
+                True 时：整列替换（与老行为一致，需用户显式勾选）。
+                语义只有「跳过」或「替换」两种，**刻意不做合并** ——
+                合并会产生互相重叠的重复多边形，比覆盖更难收拾。
 
         Returns:
-            {success, total, annotated, failed, low_confidence_count}
+            {success, total, annotated, failed, skipped, failed_reasons}
         """
         from app.api.endpoints.sam3 import (
             get_shared_sam_model, SAM3_AVAILABLE,
@@ -2593,7 +2604,7 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
         resolved_device = self._resolve_device(device)
         logger.info(
             f"[BatchPreAnnotate] device 请求={device} 实际使用={resolved_device} "
-            f"(sam3_imgsz={sam3_imgsz}, half={sam3_half_precision})"
+            f"(sam3_imgsz={sam3_imgsz}, half={sam3_half_precision}, overwrite={overwrite})"
         )
 
         project_id_str = str(project_id)
@@ -2602,10 +2613,12 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
             "total": 0,
             "done": 0,
             "failed": 0,
+            "skipped": 0,
             "low_confidence_count": 0,
             "current_image": "",
             "failed_reasons": [],
             "device": resolved_device,
+            "overwrite": bool(overwrite),
         }
 
         # 失败原因聚合：同类合并 + 计数 + 保留前 3 个样本
@@ -2669,6 +2682,7 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
 
         annotated = 0
         failed = 0
+        skipped = 0
         low_conf_count = 0
         import time as _time
         start_ts = _time.time()
@@ -2680,6 +2694,27 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
                 image_path_str = str(img.image_path) if img.image_path else ""
                 image_name_str = str(img.image_name) if img.image_name else ""
                 image_directory_str = str(project.image_directory) if project.image_directory else ""
+
+                # ---- 覆盖护栏：已有人工/历史标注的图片默认跳过 --------------------
+                # 放在**推理之前**而不是紧贴 save_annotations，有两个理由：
+                #   1. 数据安全：`continue` 直接跳出本轮迭代，本函数里通往
+                #      save_annotations 的路径只有下面那一处，跳过后不可能再被走到；
+                #   2. 顺带省时间：被保护的图片连 SAM3 推理都不跑。
+                # 取值方式与 auto_annotate_image 完全一致（见该函数的 overwrite 守卫）：
+                # annotations 可能是 None（新入库）或非 list（脏数据），都按"空"处理。
+                img_annotations = img.annotations if img.annotations is not None else []
+                img_annotations_value = img_annotations if isinstance(img_annotations, list) else []
+                if not overwrite and img_annotations_value:
+                    skipped += 1
+                    logger.info(
+                        f"[BatchPreAnnotate] [{idx+1}/{total}] 跳过 {image_name_str} "
+                        f"（已有 {len(img_annotations_value)} 条标注，未勾选覆盖）"
+                    )
+                    BATCH_PROGRESS[project_id_str]["skipped"] = skipped
+                    BATCH_PROGRESS[project_id_str]["done"] = annotated + failed + skipped
+                    BATCH_PROGRESS[project_id_str]["current_image"] = image_name_str
+                    continue
+                # -----------------------------------------------------------------
 
                 # image_path 形态与其它取图路径保持一致（详见 endpoints/annotation.py）：
                 #   1. 裸文件名（实测全库都是这种）-> 项目目录 + 文件名
@@ -2702,7 +2737,7 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
                     failed += 1
                     _record_failure(failed_reasons, "图片文件不存在", image_name_str, str(resolved))
                     BATCH_PROGRESS[project_id_str]["failed"] = failed
-                    BATCH_PROGRESS[project_id_str]["done"] = annotated + failed
+                    BATCH_PROGRESS[project_id_str]["done"] = annotated + failed + skipped
                     BATCH_PROGRESS[project_id_str]["current_image"] = image_name_str
                     BATCH_PROGRESS[project_id_str]["failed_reasons"] = failed_reasons
                     logger.warning(f"[BatchPreAnnotate] [{idx+1}/{total}] {image_name_str} 文件不存在")
@@ -2749,6 +2784,8 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
                         })
 
                 # 写入数据库
+                # 注意：save_annotations 是整列替换语义，其它调用方依赖该行为，
+                # 因此**不改它**；防覆盖只靠上面那道 `continue` 守卫。
                 self.save_annotations(db, img.id, ann_list)
                 annotated += 1
 
@@ -2763,8 +2800,9 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
                 _record_failure(failed_reasons, f"{type(e).__name__}: {str(e)[:120]}", image_name_str, "")
                 failed += 1
 
-            BATCH_PROGRESS[project_id_str]["done"] = annotated + failed
+            BATCH_PROGRESS[project_id_str]["done"] = annotated + failed + skipped
             BATCH_PROGRESS[project_id_str]["failed"] = failed
+            BATCH_PROGRESS[project_id_str]["skipped"] = skipped
             BATCH_PROGRESS[project_id_str]["low_confidence_count"] = low_conf_count
             BATCH_PROGRESS[project_id_str]["current_image"] = image_name_str if 'image_name_str' in locals() else ""
             BATCH_PROGRESS[project_id_str]["failed_reasons"] = failed_reasons
@@ -2772,13 +2810,14 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
         total_elapsed = _time.time() - start_ts
         logger.info(
             f"[BatchPreAnnotate] project={project_id_str} 完成: "
-            f"成功{annotated}/失败{failed} 总耗时{total_elapsed:.1f}s"
+            f"成功{annotated}/失败{failed}/跳过{skipped} 总耗时{total_elapsed:.1f}s"
         )
 
         BATCH_PROGRESS[project_id_str].update({
             "status": "completed",
             "annotated": annotated,
             "failed": failed,
+            "skipped": skipped,
             "failed_reasons": failed_reasons,
             "elapsed_seconds": total_elapsed,
         })
@@ -2789,6 +2828,7 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
             "total": total,
             "annotated": annotated,
             "failed": failed,
+            "skipped": skipped,
             "failed_reasons": failed_reasons,
         }
 

@@ -2317,6 +2317,11 @@ class BatchPreAnnotateManager {
         const toleranceEl = document.getElementById('batch-pre-annotate-tolerance');
         const toleranceRaw = parseFloat(toleranceEl && toleranceEl.value);
         const tolerance = Number.isFinite(toleranceRaw) ? toleranceRaw : 0.01;
+        // 覆盖开关同样只能在 submit() 里读：模板是弹窗打开时才注入 DOM 的。
+        // 缺省一律按 false 兜底（`&&` 短路后是 undefined，再 `=== true` 归一化）——
+        // 读不到复选框时绝不能变成 true，那等于替用户删掉人工修正。
+        const overwriteEl = document.getElementById('batch-pre-annotate-overwrite');
+        const overwrite = !!(overwriteEl && overwriteEl.checked);
 
         const submitBtn = document.getElementById('batch-pre-annotate-submit');
         submitBtn.disabled = true;
@@ -2335,6 +2340,7 @@ class BatchPreAnnotateManager {
                         sam3_half_precision: half,
                         device: device,
                         polygon_tolerance: tolerance,
+                        overwrite: overwrite,
                     }),
                 }
             );
@@ -2389,8 +2395,13 @@ class BatchPreAnnotateManager {
                     const reasonHint = failedReasons.length > 0
                         ? `（${failedReasons.length} 类失败原因，详见下方）`
                         : '';
+                    // 跳过数写进完成提示：让用户明确知道"没动的那些图是被保护了"，
+                    // 而不是以为任务空跑了一趟。
+                    const skippedHint = (data.skipped || 0) > 0
+                        ? `，${data.skipped} 张已有标注被跳过（未勾选覆盖）`
+                        : '';
                     showAlert(
-                        `批量预标注完成：${data.annotated || 0} 张成功，${data.failed || 0} 张失败${reasonHint}`,
+                        `批量预标注完成：${data.annotated || 0} 张成功，${data.failed || 0} 张失败${skippedHint}${reasonHint}`,
                         (data.failed || 0) > 0 ? 'warning' : 'success',
                         6000
                     );
@@ -2415,6 +2426,7 @@ class BatchPreAnnotateManager {
         const total = data.total || 0;
         const done = data.done || 0;
         const failed = data.failed || 0;
+        const skipped = data.skipped || 0;
         const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
 
         const bar = document.getElementById('batch-pre-annotate-progress-bar');
@@ -2442,7 +2454,13 @@ class BatchPreAnnotateManager {
             text.textContent = statusMap[data.status] || data.status;
         }
         if (counts) {
-            counts.textContent = total > 0 ? `${done} / ${total}${failed > 0 ? '（失败 ' + failed + '）' : ''}` : '';
+            // 跳过数必须露出来：否则"已有标注被保护"看起来就像批量任务什么都没干。
+            const extras = [];
+            if (failed > 0) extras.push('失败 ' + failed);
+            if (skipped > 0) extras.push('已跳过 ' + skipped + ' 张（已有标注）');
+            counts.textContent = total > 0
+                ? `${done} / ${total}${extras.length > 0 ? '（' + extras.join('，') + '）' : ''}`
+                : '';
         }
         if (cur) {
             cur.textContent = data.current_image ? `当前图片：${data.current_image}` : '';

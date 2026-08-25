@@ -815,12 +815,17 @@ def _clamp_polygon_tolerance(value: Any) -> float:
 def _run_batch_pre_annotate(project_id: str, mode: str, sam3_text_mapping: list,
                              sam3_imgsz: int, sam3_half_precision: bool,
                              device: str = "auto",
-                             polygon_tolerance: float = POLYGON_TOLERANCE_DEFAULT):
+                             polygon_tolerance: float = POLYGON_TOLERANCE_DEFAULT,
+                             overwrite: bool = False):
     """后台任务：跑批量预标注（独立 DB session，因为请求 session 已关闭）
 
     polygon_tolerance 的夹紧**只在这里做一次**。这是通往
     `AnnotationService.batch_pre_annotate` 的唯一入口，所以夹在这里没有旁路：
     HTTP 端点、直接调用、将来任何新的调用方都必须经过此处。
+
+    overwrite 与 tolerance 相反，**刻意不做任何"纠正"**：默认 False，
+    收到什么就原样往下传（只做 bool 归一化）。它控制的是「是否删掉人工修正」，
+    任何形式的自动提升为 True 都等于替用户做了不可逆的销毁决定。
     """
     from app.db.session import SessionLocal
 
@@ -838,6 +843,7 @@ def _run_batch_pre_annotate(project_id: str, mode: str, sam3_text_mapping: list,
             sam3_half_precision=sam3_half_precision,
             device=device,
             polygon_tolerance=safe_tolerance,
+            overwrite=bool(overwrite),
         )
     except Exception as e:
         logging.error(f"批量预标注后台任务异常: project_id={project_id}, err={e}", exc_info=True)
@@ -862,6 +868,7 @@ def start_batch_pre_annotate(
     sam3_half_precision: bool = Body(False),
     device: str = Body("auto"),
     polygon_tolerance: float = Body(POLYGON_TOLERANCE_DEFAULT),
+    overwrite: bool = Body(False),
     db: Session = Depends(get_db),
 ):
     """
@@ -871,6 +878,10 @@ def start_batch_pre_annotate(
 
     device: "auto" (按 ultralytics 默认选 GPU/CPU) / "cpu" / "cuda:0" / "cuda:1" ...
     polygon_tolerance: 多边形简化容差，服务端强制夹进 (0, 0.2]，见 _clamp_polygon_tolerance。
+    overwrite: 默认 **False**。False 时已有标注的图片被跳过（返回 skipped 计数）；
+        True 时整列替换 —— 会**永久删掉人工修正过的 polygon**，
+        而这些 polygon 是负样本（LaMa）流水线的掩膜来源。
+        默认值绝不能改成 True，也不在任何条件下自动提升为 True。
     """
 
     # 验证项目存在
@@ -933,6 +944,7 @@ def start_batch_pre_annotate(
         sam3_half_precision=sam3_half_precision,
         device=device,
         polygon_tolerance=polygon_tolerance,
+        overwrite=overwrite,
     )
 
     # 立刻占位进度（前端首次轮询不会拿到 404）
@@ -941,9 +953,11 @@ def start_batch_pre_annotate(
         "total": 0,
         "done": 0,
         "failed": 0,
+        "skipped": 0,
         "low_confidence_count": 0,
         "current_image": "",
         "device": device,  # 让前端知道实际跑什么设备
+        "overwrite": bool(overwrite),
     }
 
     return {

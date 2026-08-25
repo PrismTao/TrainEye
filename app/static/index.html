@@ -3037,6 +3037,22 @@
                 </div>
             </div>
 
+            <div class="card mb-3">
+                <div class="card-header">
+                    <h3 class="card-title">写入策略</h3>
+                </div>
+                <div class="card-body">
+                    <label class="form-label">覆盖已有标注</label>
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" id="batch-pre-annotate-overwrite">
+                        <label class="form-check-label" for="batch-pre-annotate-overwrite" title="危险操作：会永久删除人工修正过的多边形">覆盖已有标注（危险）</label>
+                    </div>
+                    <div class="form-text text-danger">
+                        ⚠️ 默认不勾选：已有标注的图片会被跳过，完成后显示"已跳过 N 张"。勾选后将<strong>整体替换</strong>这些图片的标注，<strong>包括你手工修正过的多边形，且不可恢复</strong>；这些多边形同时是负样本（LaMa）生成的掩膜来源，丢失会一并影响训练数据。仅在确认要整个项目重跑时才勾选。
+                    </div>
+                </div>
+            </div>
+
             <div class="card mb-3 d-none" id="batch-pre-annotate-progress-card">
                 <div class="card-header">
                     <h3 class="card-title">任务进度</h3>
