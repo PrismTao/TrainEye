@@ -9,6 +9,8 @@ import gc
 from pathlib import Path
 
 from app.db.session import get_db
+from app.core.paths import paths as output_paths
+from app.services.mask_polygon import mask_to_polygons
 from app.schemas.model import Model
 from app.crud import model as model_crud
 from app.models.annotation import AnnotationProject as ProjectModel
@@ -214,6 +216,7 @@ async def sam3_segmentation(
     text_prompt: Optional[str] = Form(None),
     imgsz: Optional[int] = Form(512),  # 图像大小，默认512
     half_precision: Optional[bool] = Form(True),  # 半精度开关，默认开启
+    polygon_tolerance: Optional[float] = Form(0.01),  # 多边形简化强度，越大顶点越少
     db: Session = Depends(get_db)
 ):
     """执行SAM3分割，返回多边形坐标"""
@@ -246,37 +249,31 @@ async def sam3_segmentation(
         logger.info(f"SAM3 get_image_file: image_path={image_path_str}, image_name={image_name_str}, project_directory={image_directory_str}")
         
         image_file_path = None
-        
-        if image_path_str.startswith('datasets/'):
-            # 如果路径已经包含datasets，直接使用
-            image_file_path = Path("app/static") / image_path_str
-            logger.info(f"SAM3: Using datasets path: {image_file_path}")
-        elif Path(image_path_str).is_absolute():
-            # 如果是绝对路径，直接使用
-            image_file_path = Path(image_path_str)
-            logger.info(f"SAM3: Using absolute path: {image_file_path}")
-        else:
-            # 首先检查image_path是否只包含文件名（没有路径分隔符）
-            if Path(image_path_str).name == image_path_str:
-                # 如果image_path只包含文件名，则使用项目的image_directory和image_path组合
-                if image_directory_str and image_path_str:
-                    image_file_path = Path(image_directory_str) / image_path_str
-                    logger.info(f"SAM3: Using project_dir + image_path: {image_file_path}")
+
+        # image_path 的可能形态与 annotation.py 的 get_image_file 完全一致，
+        # 处理逻辑保持一致以免两条取图路径行为分歧（一个能显示、另一个 404）：
+        #   1. 裸文件名（实测全库都是这种）-> 项目目录 + 文件名
+        #   2. 含目录层级的相对路径        -> 相对 output 根，交给 resolve()
+        #   3. 旧的绝对路径                -> resolve() 内部会重挂到当前 base_dir
+        # 绝不能直接 Path(相对路径)：会按进程工作目录解析，静默找错文件。
+        project_dir = output_paths.resolve(image_directory_str) if image_directory_str else None
+
+        if image_path_str and Path(image_path_str.replace("\\", "/")).name == image_path_str:
+            if project_dir:
+                image_file_path = project_dir / image_path_str
+                logger.info(f"SAM3: project_dir + image_path: {image_file_path}")
+        elif image_path_str:
+            image_file_path = output_paths.resolve(image_path_str)
+            logger.info(f"SAM3: resolved image_path: {image_file_path}")
+
+        # 兜底：改用 image_name 与项目目录再拼一次
+        if (not image_file_path or not image_file_path.exists()) and project_dir and image_name_str:
+            fallback_path = project_dir / image_name_str
+            logger.info(f"SAM3: Trying fallback path: {fallback_path}")
+            if fallback_path.exists():
+                image_file_path = fallback_path
             else:
-                # 否则先尝试直接使用image_path作为相对路径
-                image_file_path = Path(image_path_str)
-                logger.info(f"SAM3: Using direct image_path: {image_file_path}")
-                
-            # 如果文件不存在，尝试使用项目的image_directory和image_name组合
-            if not image_file_path.exists():
-                image_path_str_fallback = str(image_record.image_name) if image_record.image_name is not None else ""
-                if image_directory_str and image_path_str_fallback:
-                    fallback_path = Path(image_directory_str) / image_path_str_fallback
-                    logger.info(f"SAM3: Trying fallback path: {fallback_path}")
-                    if fallback_path.exists():
-                        image_file_path = fallback_path
-                    else:
-                        logger.info(f"SAM3: Fallback path does not exist")
+                logger.info(f"SAM3: Fallback path does not exist")
         
         if not image_file_path or not image_file_path.exists():
             logger.info(f"SAM3: Final path does not exist: {image_file_path}")
@@ -296,6 +293,13 @@ async def sam3_segmentation(
                 "conf": 0.25,
                 "imgsz": imgsz,
                 "device": BEST_DEVICE, # 使用选定的显卡
+                # KNOWN ISSUE: `half` 是已废弃的参数别名。ultralytics 8.4 在
+                # cfg/__init__.py:569-575 里会把它静默重写成 `quantize`
+                # （half=True -> quantize=16 即 FP16），只留一条 deprecation 警告，
+                # 因此这里功能上是正常的。将来应直接写成
+                # `"quantize": 16 if half_precision else None`，与
+                # app/services/annotation_service.py 批量路径的写法保持一致。
+                # 本次改动只做多边形简化，故仅记录不修改。
                 "half": half_precision,
                 "verbose": False,
                 "retina_masks": False # 关闭视网膜级掩码以提速
@@ -320,8 +324,13 @@ async def sam3_segmentation(
             elif prompt_type == "text" and text_prompt:
                 # 文本提示
                 text_list = [item.strip() for item in text_prompt.split(",")]
-                # 修正：使用 'text' 参数，避免与内部 'prompts' 冲突
-                # 这会触发 SAM3 的文本编码器
+                # KNOWN ISSUE: `text` 不在 ultralytics 8.4 的 DEFAULT_CFG_DICT 里，
+                # 配置校验会抛 SyntaxError: 'text' is not a valid YOLO argument，
+                # 于是这条文本提示分支目前是坏的（一路冒泡成 HTTP 500）。
+                # 正确做法是改用 SAM3SemanticPredictor 三步式调用
+                # （set_image -> inference(text=...) -> postprocess），
+                # app/services/annotation_service.py:2790-2835 已有可用实现可参照。
+                # 修复它需要独立的测试成本，不属于本次多边形简化的范围。
                 args["text"] = text_list
             
             # === 优化 3: 强制关闭梯度计算 (最关键的一步) ===
@@ -334,38 +343,26 @@ async def sam3_segmentation(
             result = results[0]
             
             if result.masks is not None:
-                # 获取原始图像尺寸
+                # 获取原始图像尺寸。
+                # 这里的 orig_shape 就是**真实原图尺寸**：SAM 的 Predictor.postprocess
+                # （ultralytics/models/sam/predict.py:520）已经用 scale_masks(..., padding=False)
+                # 把掩膜还原到真正加载过的那张源图上，所以无需再做任何边距补偿。
                 h, w = result.orig_shape
-                
-                # result.masks.xy 包含了已经转好的多边形坐标，但通常是绝对坐标
-                # 如果 Ultralytics 版本较新，直接用 xyn (归一化坐标) 更方便
-                if hasattr(result.masks, 'xyn'):
-                    # 直接获取归一化多边形
-                    for poly in result.masks.xyn:
-                        if len(poly) > 0:
-                            # 展平为 [x1, y1, x2, y2, ...]
-                            flat_poly = poly.flatten().tolist()
-                            polygons.append(flat_poly)
+
+                # 掩膜 -> 归一化多边形，统一交给 app/services/mask_polygon 里的唯一实现。
+                # 该 helper 内部负责尺寸对齐、去锯齿、全轮廓遍历、面积下限、简化与顶点上限，
+                # 交互式路径与批量预标注路径由此共享同一套行为，不再各自实现一份。
+                masks_data = result.masks.data
+                if hasattr(masks_data, "detach"):
+                    masks_data = masks_data.detach().cpu().numpy()
                 else:
-                    # 手动转换降级方案
-                    masks_data = result.masks.data.cpu().numpy() # (N, H, W)
-                    for mask in masks_data:
-                        # 调整mask尺寸至原图
-                        mask = cv2.resize(mask, (w, h), interpolation=cv2.INTER_NEAREST)
-                        mask = (mask * 255).astype(np.uint8)
-                        contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-                        if contours:
-                            # 取最大轮廓
-                            c = max(contours, key=cv2.contourArea)
-                            # 简化轮廓减少点数
-                            epsilon = 0.005 * cv2.arcLength(c, True)
-                            approx = cv2.approxPolyDP(c, epsilon, True)
-                            if len(approx) >= 3:
-                                # 归一化
-                                norm_poly = []
-                                for p in approx:
-                                    norm_poly.extend([p[0][0]/w, p[0][1]/h])
-                                polygons.append(norm_poly)
+                    masks_data = np.asarray(masks_data)
+
+                for mask in masks_data:
+                    mask_u8 = (np.asarray(mask) > 0.5).astype(np.uint8) * 255
+                    polygons.extend(
+                        mask_to_polygons(mask_u8, out_w=w, out_h=h, tolerance=polygon_tolerance)
+                    )
 
             return {
                 "masks": polygons, # 返回归一化多边形数组
