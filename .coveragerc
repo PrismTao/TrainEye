@@ -1,0 +1,13 @@
+[run]
+source = app
+omit =
+    app/static/*
+    app/templates/*
+    app/nn/*
+    app/patches/*
+
+[report]
+exclude_lines =
+    pragma: no cover
+    if __name__ == .__main__.:
+    raise NotImplementedError
