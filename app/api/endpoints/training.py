@@ -10,9 +10,10 @@ import torch
 from app.db.session import get_db
 from app.schemas.training_task import TrainingTask
 from app.services import training_service
-from app.services.training_service import DeviceManager, is_valid_uuid
+from app.services.training_service import DeviceManager
 from app.services.ascend_service import AscendDeviceManager
 from app.services import model_service
+from app.utils.task_utils import get_task_weights_dir, parse_task_parameters, validate_task_id
 
 router = APIRouter()
 
@@ -394,11 +395,7 @@ def read_training_task(
 ):
     """Get a specific training task by id"""
     # 验证task_id是否为有效的UUID格式
-    if not is_valid_uuid(task_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid task ID format. Expected a valid UUID.",
-        )
+    validate_task_id(task_id)
     
     task = training_service.get_training_task(db, task_id=task_id)
     return task
@@ -412,11 +409,7 @@ def stop_training(
     Stop a training task
     """
     # 验证task_id是否为有效的UUID格式
-    if not is_valid_uuid(task_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid task ID format. Expected a valid UUID.",
-        )
+    validate_task_id(task_id)
     
     return training_service.stop_training(db, task_id=task_id)
 
@@ -431,11 +424,7 @@ def delete_training_task(
     from app.crud import training_task
     
     # 验证task_id是否为有效的UUID格式
-    if not is_valid_uuid(task_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid task ID format. Expected a valid UUID.",
-        )
+    validate_task_id(task_id)
     
     task = training_task.get(db, task_id)
     if not task:
@@ -457,11 +446,7 @@ def get_training_logs(
     Get the logs for a training task
     """
     # 验证task_id是否为有效的UUID格式
-    if not is_valid_uuid(task_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid task ID format. Expected a valid UUID.",
-        )
+    validate_task_id(task_id)
     
     return training_service.get_training_logs(db, task_id=task_id)
 
@@ -474,11 +459,7 @@ def get_training_results(
     Get the training results for a training task
     """
     # 验证task_id是否为有效的UUID格式
-    if not is_valid_uuid(task_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid task ID format. Expected a valid UUID.",
-        )
+    validate_task_id(task_id)
     
     return training_service.get_training_results(db, task_id=task_id)
 
@@ -492,11 +473,7 @@ def get_tensorboard_url(
     Get the TensorBoard URL for a training task
     """
     # 验证task_id是否为有效的UUID格式
-    if not is_valid_uuid(task_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid task ID format. Expected a valid UUID.",
-        )
+    validate_task_id(task_id)
     
     # 导入TensorBoard管理器
     from app.services.tensorboard_service import tensorboard_manager
@@ -531,11 +508,7 @@ def open_logs_folder(
     打开TensorBoard日志目录
     """
     # 验证task_id是否为有效的UUID格式
-    if not is_valid_uuid(task_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid task ID format. Expected a valid UUID.",
-        )
+    validate_task_id(task_id)
     
     # 获取训练任务
     task = training_service.get_training_task(db, task_id=task_id)
@@ -545,16 +518,7 @@ def open_logs_folder(
         raise HTTPException(status_code=404, detail="训练任务不存在")
 
     # 构建日志目录路径
-    import json
-    parameters = {}
-    if hasattr(task, 'parameters') and task.parameters is not None:
-        parameters = task.parameters if isinstance(task.parameters, dict) else {}
-        # 如果parameters是字符串，尝试解析为JSON
-        if isinstance(task.parameters, str):
-            try:
-                parameters = json.loads(task.parameters)
-            except json.JSONDecodeError:
-                parameters = {}
+    parameters = parse_task_parameters(task)
     
     if isinstance(parameters, dict) and "output_dir" in parameters:
         output_dir = parameters["output_dir"]
@@ -587,11 +551,7 @@ def download_training_logs(
     下载训练日志文件
     """
     # 验证task_id是否为有效的UUID格式
-    if not is_valid_uuid(task_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid task ID format. Expected a valid UUID.",
-        )
+    validate_task_id(task_id)
     
     # 获取训练任务
     task = training_service.get_training_task(db, task_id=task_id)
@@ -764,11 +724,7 @@ def download_model_file(
     下载训练任务的模型文件 (best.pt 或 last.pt)
     """
     # 验证task_id是否为有效的UUID格式
-    if not is_valid_uuid(task_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid task ID format. Expected a valid UUID.",
-        )
+    validate_task_id(task_id)
     
     # 获取训练任务
     task = training_service.get_training_task(db, task_id=task_id)
@@ -783,21 +739,10 @@ def download_model_file(
         raise HTTPException(status_code=400, detail="训练任务尚未完成")
     
     # 获取输出目录
-    import json
-    parameters = {}
-    if hasattr(task, 'parameters') and task.parameters is not None:
-        parameters = task.parameters if isinstance(task.parameters, dict) else {}
-        # 如果parameters是字符串，尝试解析为JSON
-        if isinstance(task.parameters, str):
-            try:
-                parameters = json.loads(task.parameters)
-            except json.JSONDecodeError:
-                parameters = {}
+    parameters = parse_task_parameters(task)
     
-    if isinstance(parameters, dict) and "output_dir" in parameters:
-        output_dir = parameters["output_dir"]
-        exp_weights_dir = os.path.join(str(output_dir), "exp", "weights")
-        
+    exp_weights_dir = get_task_weights_dir(parameters)
+    if exp_weights_dir:
         # 确定模型文件路径
         if model_type == "best":
             model_file_path = os.path.join(exp_weights_dir, "best.pt")
@@ -832,11 +777,7 @@ def upload_model_to_management(
     将训练任务的模型文件上传到模型管理
     """
     # 验证task_id是否为有效的UUID格式
-    if not is_valid_uuid(task_id):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid task ID format. Expected a valid UUID.",
-        )
+    validate_task_id(task_id)
     
     # 获取训练任务
     task = training_service.get_training_task(db, task_id=task_id)
@@ -851,21 +792,10 @@ def upload_model_to_management(
         raise HTTPException(status_code=400, detail="训练任务尚未完成")
     
     # 获取输出目录
-    import json
-    parameters = {}
-    if hasattr(task, 'parameters') and task.parameters is not None:
-        parameters = task.parameters if isinstance(task.parameters, dict) else {}
-        # 如果parameters是字符串，尝试解析为JSON
-        if isinstance(task.parameters, str):
-            try:
-                parameters = json.loads(task.parameters)
-            except json.JSONDecodeError:
-                parameters = {}
+    parameters = parse_task_parameters(task)
     
-    if isinstance(parameters, dict) and "output_dir" in parameters:
-        output_dir = parameters["output_dir"]
-        exp_weights_dir = os.path.join(str(output_dir), "exp", "weights")
-        
+    exp_weights_dir = get_task_weights_dir(parameters)
+    if exp_weights_dir:
         # 确定模型文件路径
         if model_type == "best":
             model_file_path = os.path.join(exp_weights_dir, "best.pt")

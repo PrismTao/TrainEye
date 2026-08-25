@@ -23,9 +23,13 @@ function authenticatedFetch(url, options = {}) {
     options.headers['Authorization'] = authToken;
     return fetch(url, options).then(response => {
         if (response.status === 401) {
-            localStorage.removeItem('access_token');
-            localStorage.removeItem('token_type');
-            window.location.href = '/login';
+            if (typeof window.logout === 'function') {
+                window.logout();
+            } else {
+                localStorage.removeItem('access_token');
+                localStorage.removeItem('token_type');
+                window.location.href = '/login';
+            }
             throw new Error('Authentication failed');
         }
         return response;

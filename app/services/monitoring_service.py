@@ -71,7 +71,7 @@ class SystemMonitor:
         while self.running and self.enabled:
             try:
                 # 收集系统资源信息
-                resource_data = self._collect_system_resources()
+                resource_data = self.collect_system_resources()
                 
                 # 存储数据
                 self._store_data(resource_data)
@@ -82,7 +82,7 @@ class SystemMonitor:
                 print(f"系统资源监控循环出错: {e}")
                 time.sleep(self.collect_interval)
 
-    def _collect_system_resources(self) -> Dict:
+    def collect_system_resources(self, raise_errors: bool = False) -> Dict:
         """收集系统资源信息"""
         try:
             # CPU信息
@@ -123,7 +123,7 @@ class SystemMonitor:
                 
                 for i in range(device_count):
                     handle = pynvml.nvmlDeviceGetHandleByIndex(i)
-                    gpu_name = pynvml.nvmlDeviceGetName(handle).decode('utf-8')
+                    gpu_name = pynvml.nvmlDeviceGetName(handle)
                     
                     # GPU使用率
                     utilization = pynvml.nvmlDeviceGetUtilizationRates(handle)
@@ -162,6 +162,8 @@ class SystemMonitor:
                 "gpu": gpu_info
             }
         except Exception as e:
+            if raise_errors:
+                raise
             print(f"收集系统资源信息时出错: {e}")
             return {}
 
