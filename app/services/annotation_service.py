@@ -13,8 +13,10 @@ from fastapi import HTTPException, UploadFile
 from sqlalchemy.orm import Session
 from PIL import Image
 from app.services.model_cache import model_cache
+from app.services.mask_polygon import mask_to_polygons
 
 from app.core.config import settings
+from app.core.paths import paths as output_paths
 from app.crud import annotation_project, image_annotation, dataset
 from app.models.annotation import AnnotationProject as AnnotationProjectModel, ImageAnnotation as ImageAnnotationModel
 from app.schemas.annotation import (
@@ -54,7 +56,7 @@ def _record_failure(
 
 class AnnotationService:
     def __init__(self):
-        self.annotation_dir = settings.STATIC_DIR / "annotations"
+        self.annotation_dir = output_paths.ANNOTATIONS_DIR
         os.makedirs(self.annotation_dir, exist_ok=True)
 
     def update_annotation_project(self, db: Session, project_id: UUID, project_update: AnnotationProjectUpdate):
@@ -1209,7 +1211,7 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引
         
         # 创建数据集目录 - 使用UUID避免中文路径问题
         dataset_uuid = str(uuid.uuid4())
-        dataset_dir = settings.STATIC_DIR / "datasets" / dataset_uuid
+        dataset_dir = output_paths.DATASETS_DIR / dataset_uuid
         # 如果目录存在，先删除
         if dataset_dir.exists():
             shutil.rmtree(dataset_dir)
@@ -1398,15 +1400,26 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
         project_image_directory_str = str(project_image_directory) if project_image_directory is not None else ""
         
         # 防止路径穿越攻击：使用Path.resolve()规范化路径
-        from app.core.config import settings
-        static_dir = settings.STATIC_DIR
-        
-        if image_path_str.startswith('datasets/'):
-            image_file_path = Path("app/static") / image_path_str
-        elif Path(image_path_str).is_absolute():  # 确保转换为字符串
-            image_file_path = Path(image_path_str)
+        #
+        # image_path 的形态与 endpoints/annotation.py 的 get_image_file 保持一致：
+        #   1. 裸文件名（实测全库 2858 行都是这种）-> 项目目录 + 文件名
+        #   2. 含目录层级的相对路径                -> 相对 output 根，交给 resolve()
+        #   3. 旧的绝对路径                        -> resolve() 会重挂到当前 base_dir
+        # 绝不能直接 Path(相对路径)：会按进程工作目录解析，静默找错文件。
+        base_dir = output_paths.resolve(project_image_directory_str) if project_image_directory_str else None
+
+        if image_path_str and Path(image_path_str.replace("\\", "/")).name == image_path_str:
+            image_file_path = (base_dir / image_path_str) if base_dir else Path(image_path_str)
+        elif image_path_str:
+            image_file_path = output_paths.resolve(image_path_str) or Path(image_path_str)
         else:
-            image_file_path = Path(project_image_directory_str) / image_name_str
+            image_file_path = (base_dir / image_name_str) if base_dir else Path(image_name_str)
+
+        # 兜底：用 image_name 与项目目录再拼一次
+        if base_dir and image_name_str and not image_file_path.exists():
+            fallback = base_dir / image_name_str
+            if fallback.exists():
+                image_file_path = fallback
         
         # 规范化路径
         resolved_path = image_file_path.resolve()
@@ -2553,6 +2566,7 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
         sam3_imgsz: int = 512,
         sam3_half_precision: bool = False,
         device: str = "auto",
+        polygon_tolerance: float = 0.01,
     ) -> Dict[str, Any]:
         """
         批量预标注。
@@ -2565,6 +2579,8 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
             sam3_imgsz: SAM3 推理图像尺寸（CPU 建议 512，GPU 可用 1024）
             sam3_half_precision: SAM3 半精度开关
             device: 'auto' (按 ultralytics 默认选) / 'cpu' / 'cuda:0' / 'cuda:1' ...
+            polygon_tolerance: 多边形简化强度（epsilon = tolerance × 轮廓周长），
+                透传给 mask_to_polygons；≤0 会被夹到正下限，无法关掉简化。
 
         Returns:
             {success, total, annotated, failed, low_confidence_count}
@@ -2665,19 +2681,22 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
                 image_name_str = str(img.image_name) if img.image_name else ""
                 image_directory_str = str(project.image_directory) if project.image_directory else ""
 
-                if image_path_str.startswith("datasets/"):
-                    resolved = Path("app/static") / image_path_str
-                elif Path(image_path_str).is_absolute():
-                    resolved = Path(image_path_str)
-                else:
-                    # image_path 可能只是文件名
-                    if Path(image_path_str).name == image_path_str and image_directory_str:
-                        resolved = Path(image_directory_str) / image_path_str
-                    else:
-                        resolved = Path(image_path_str)
+                # image_path 形态与其它取图路径保持一致（详见 endpoints/annotation.py）：
+                #   1. 裸文件名（实测全库都是这种）-> 项目目录 + 文件名
+                #   2. 含目录层级的相对路径        -> 相对 output 根，交给 resolve()
+                #   3. 旧的绝对路径                -> resolve() 会重挂到当前 base_dir
+                # 绝不能直接 Path(相对路径)：会按进程工作目录解析，静默找错文件。
+                project_dir = output_paths.resolve(image_directory_str) if image_directory_str else None
 
-                if not resolved.exists() and image_directory_str and image_name_str:
-                    resolved = Path(image_directory_str) / image_name_str
+                if image_path_str and Path(image_path_str.replace("\\", "/")).name == image_path_str:
+                    resolved = (project_dir / image_path_str) if project_dir else Path(image_path_str)
+                elif image_path_str:
+                    resolved = output_paths.resolve(image_path_str) or Path(image_path_str)
+                else:
+                    resolved = (project_dir / image_name_str) if project_dir else Path(image_name_str)
+
+                if not resolved.exists() and project_dir and image_name_str:
+                    resolved = project_dir / image_name_str
 
                 if not resolved.exists():
                     failed += 1
@@ -2709,6 +2728,7 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
                         imgsz=sam3_imgsz,
                         half=sam3_half_precision,
                         device=resolved_device,
+                        polygon_tolerance=polygon_tolerance,
                     )
 
                     for poly in polygons:
@@ -2735,7 +2755,7 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
                 img_elapsed = _time.time() - img_start_ts
                 logger.info(
                     f"[BatchPreAnnotate] [{idx+1}/{total}] 完成 {image_name_str} "
-                    f"生成{len(ann_list)}个mask 耗时{img_elapsed:.1f}s"
+                    f"生成{len(ann_list)}个多边形 耗时{img_elapsed:.1f}s"
                 )
 
             except Exception as e:
@@ -2827,9 +2847,13 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
         imgsz: int,
         half: bool,
         device: str,
+        polygon_tolerance: float = 0.01,
     ) -> List[List[float]]:
         """
         调 SAM3 模型对单张图跑文本提示，返回归一化多边形列表 [[x1,y1,x2,y2,...], ...]。
+
+        polygon_tolerance: 多边形简化强度，透传给 mask_to_polygons
+        （epsilon = tolerance × 轮廓周长）；≤0 会被夹到正下限，无法关掉简化。
 
         Ultralytics 8.4.x 关键变化（基于 venv/Lib/site-packages/ultralytics/models/sam/predict.py 源码确认）：
         - SAM(...).predict(text=...) 失败：model.py:85 的 predict() 不接受 text 参数，
@@ -2945,22 +2969,12 @@ flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
                 mask_u8 = (mask * 255).astype(np.uint8)
             else:
                 mask_u8 = mask
-            # mask 当前是 letterbox 尺寸，必须 resize 到原图尺寸才能正确提取原图空间的多边形
-            if mask_u8.shape[:2] != (h, w):
-                mask_u8 = cv2.resize(mask_u8, (w, h), interpolation=cv2.INTER_NEAREST)
-            contours, _ = cv2.findContours(mask_u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            if not contours:
-                continue
-            c = max(contours, key=cv2.contourArea)
-            if cv2.contourArea(c) < 10:
-                continue
-            epsilon = 0.005 * cv2.arcLength(c, True)
-            approx = cv2.approxPolyDP(c, epsilon, True)
-            if len(approx) < 3:
-                continue
-            poly: List[float] = []
-            for p in approx:
-                poly.extend([float(p[0][0]) / w, float(p[0][1]) / h])
-            polygons.append(poly)
+            # 掩膜→多边形的唯一实现在 app/services/mask_polygon.py：
+            # 它内部负责 resize 到原图尺寸（当前 mask 是 letterbox 尺寸）、去锯齿、
+            # 遍历**全部**轮廓（不再只取最大的那一块，避免被遮挡断裂的物体丢碎片）、
+            # 简化并归一化。一张 mask 可能因此产出多个多边形。
+            polygons.extend(
+                mask_to_polygons(mask_u8, out_w=w, out_h=h, tolerance=polygon_tolerance)
+            )
 
         return polygons
