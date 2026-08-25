@@ -784,43 +784,45 @@ def analyze_prunable_layers(model, for_dependency_pruning=False):
     
     return prunable_layers
 
+def collect_pruning_ignored_layers(model):
+    import torch.nn as nn
+
+    ignored_layers = []
+    for name, m in model.named_modules():
+        name_lower = name.lower()
+
+        # 1. 绝对不能剪枝的层：检测头、DFL层等
+        if any(keyword in name_lower for keyword in ['detect', 'dfl', 'cls', 'reg', 'segment', 'pose']):
+            ignored_layers.append(m)
+            continue
+
+        # 2. 跳过下采样层（stride > 1）- 这些层通常不能剪枝
+        if isinstance(m, nn.Conv2d) and (m.stride[0] > 1 or m.stride[1] > 1):
+            ignored_layers.append(m)
+            continue
+
+        # 3. 深度可分离卷积不能剪枝
+        if isinstance(m, nn.Conv2d) and m.groups == m.in_channels and m.out_channels == m.groups:
+            ignored_layers.append(m)
+            continue
+
+    return ignored_layers
+
 def generate_pruning_plan(model, example_input, prune_ratio):
     """
     生成剪枝计划
     """
     import torch
-    import torch.nn as nn
     import torch_pruning as tp
     import logging
-    
+
     logger = logging.getLogger(__name__)
-    
+
     model = model.cpu()
     example_input = example_input.cpu()
-    
+
     # 构建依赖图，只忽略真正不能剪枝的层
-    ignored_layers = []
-    
-    for name, m in model.named_modules():
-        name_lower = name.lower()
-        
-        # 1. 绝对不能剪枝的层：检测头、DFL层等
-        if any(keyword in name_lower for keyword in ['detect', 'dfl', 'cls', 'reg', 'segment', 'pose']):
-            ignored_layers.append(m)
-            continue
-        
-        # 2. 跳过下采样层（stride > 1）- 这些层通常不能剪枝
-        if isinstance(m, nn.Conv2d) and (m.stride[0] > 1 or m.stride[1] > 1):
-            ignored_layers.append(m)
-            continue
-        
-        # 3. 深度可分离卷积不能剪枝
-        if isinstance(m, nn.Conv2d) and m.groups == m.in_channels and m.out_channels == m.groups:
-            ignored_layers.append(m)
-            continue
-        
-        # 4. 其他层都不忽略，让torch-pruning自动处理依赖关系
-        # 特别是BatchNorm、激活函数等必须包含在依赖图中
+    ignored_layers = collect_pruning_ignored_layers(model)
 
     dg = tp.DependencyGraph().build_dependency(
         model,
@@ -902,7 +904,6 @@ def structured_prune_with_dependency_graph(model, example_input, prune_ratio):
     自动识别可剪枝层并执行剪枝
     """
     import torch
-    import torch.nn as nn
     import torch_pruning as tp
     import logging
 
@@ -912,28 +913,7 @@ def structured_prune_with_dependency_graph(model, example_input, prune_ratio):
     example_input = example_input.cpu()
 
     # 构建依赖图，只忽略真正不能剪枝的层
-    ignored_layers = []
-    
-    for name, m in model.named_modules():
-        name_lower = name.lower()
-        
-        # 1. 绝对不能剪枝的层：检测头、DFL层等
-        if any(keyword in name_lower for keyword in ['detect', 'dfl', 'cls', 'reg', 'segment', 'pose']):
-            ignored_layers.append(m)
-            continue
-        
-        # 2. 跳过下采样层（stride > 1）- 这些层通常不能剪枝
-        if isinstance(m, nn.Conv2d) and (m.stride[0] > 1 or m.stride[1] > 1):
-            ignored_layers.append(m)
-            continue
-        
-        # 3. 深度可分离卷积不能剪枝
-        if isinstance(m, nn.Conv2d) and m.groups == m.in_channels and m.out_channels == m.groups:
-            ignored_layers.append(m)
-            continue
-        
-        # 4. 其他层都不忽略，让torch-pruning自动处理依赖关系
-        # 特别是BatchNorm、激活函数等必须包含在依赖图中
+    ignored_layers = collect_pruning_ignored_layers(model)
 
     # 构建依赖图 - 使用更精确的参数
     dg = tp.DependencyGraph().build_dependency(
@@ -1535,6 +1515,3 @@ def simple_structured_pruning(model, modules_to_prune, prune_ratio):
     logger.info(f"结构化剪枝完成: 成功 {pruned_count} 层，失败 {len(failed_layers)} 层")
     
     return pruned_model, successfully_pruned, failed_layers
-
-
-

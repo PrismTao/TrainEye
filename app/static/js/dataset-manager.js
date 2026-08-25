@@ -6,78 +6,17 @@ class DatasetManager {
 
     // 获取状态文本
     getStatusText(status) {
-        switch (status) {
-            case 'processing':
-                return '处理中';
-            case 'available':
-                return '可用';
-            case 'error':
-                return '错误';
-            case 'pending':
-                return '未训练';
-            case 'running':
-                return '运行中';
-            case 'training':
-                return '训练中';
-            case 'completed':
-                return '已完成';
-            case 'failed':
-                return '失败';
-            case 'cancelled':
-                return '已取消';
-            case 'active':
-                return '进行中';
-            case 'inactive':
-                return '已完成';
-            default:
-                return status;
-        }
+        return StatusUtils.getStatusText(status);
     }
 
     // 获取状态徽章样式
     getStatusBadgeClass(status) {
-        switch (status) {
-            case 'processing':
-            case 'pending':
-                return 'bg-warning';
-            case 'available':
-            case 'completed':
-            case 'inactive':
-                return 'bg-success';
-            case 'error':
-            case 'failed':
-                return 'bg-danger';
-            case 'running':
-            case 'training':
-            case 'active':
-                return 'bg-primary';
-            case 'cancelled':
-                return 'bg-secondary';
-            default:
-                return 'bg-secondary';
-        }
+        return StatusUtils.getStatusBadgeClass(status);
     }
 
     // 获取任务类型文本
     getTaskTypeText(taskType) {
-        switch (taskType) {
-            case 'detection':
-                return '目标检测';
-            case 'segmentation':
-                return '实例分割';
-            case 'pose':
-                return '关键点/姿态估计';
-            case 'obb':
-                return '旋转框检测';
-            case 'detect':
-                return '目标检测';
-            case 'segment':
-                return '实例分割';
-            case 'keypoints':
-                return '关键点/姿态估计';
-            default:
-                return taskType || '目标检测';
-        }
+        return StatusUtils.getTaskTypeText(taskType);
     }
 
     // 加载数据集列表

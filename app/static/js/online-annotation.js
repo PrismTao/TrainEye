@@ -1407,56 +1407,12 @@ class OnlineAnnotation {
 
     // 获取状态文本
     getStatusText(status) {
-        switch (status) {
-            case 'processing':
-                return '处理中';
-            case 'available':
-                return '可用';
-            case 'error':
-                return '错误';
-            case 'pending':
-                return '未训练';
-            case 'running':
-                return '运行中';
-            case 'training':
-                return '训练中';
-            case 'completed':
-                return '已完成';
-            case 'failed':
-                return '失败';
-            case 'cancelled':
-                return '已取消';
-            case 'active':
-                return '进行中';
-            case 'inactive':
-                return '已完成';
-            default:
-                return status;
-        }
+        return StatusUtils.getStatusText(status);
     }
 
     // 获取状态徽章样式（白色主题下使用 Tabler 柔和 light 变体）
     getStatusBadgeClass(status) {
-        switch (status) {
-            case 'processing':
-            case 'pending':
-                return 'bg-yellow-lt text-yellow';
-            case 'available':
-            case 'completed':
-            case 'inactive':
-                return 'bg-green-lt text-green';
-            case 'error':
-            case 'failed':
-                return 'bg-red-lt text-red';
-            case 'running':
-            case 'training':
-            case 'active':
-                return 'bg-blue-lt text-blue';
-            case 'cancelled':
-                return 'bg-secondary-lt text-secondary';
-            default:
-                return 'bg-secondary-lt text-secondary';
-        }
+        return StatusUtils.getStatusBadgeClass(status, 'light');
     }
     
     // 获取项目类型文本

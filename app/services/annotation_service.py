@@ -4,7 +4,7 @@ import zipfile
 import math
 import logging
 from pathlib import Path
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Tuple
 from uuid import UUID
 import tempfile
 import uuid
@@ -22,6 +22,53 @@ from app.schemas.annotation import (
     BoundingBox, ExportRequest, Annotation, ClassKeypointConfig, ImageAnnotation
 )
 from app.schemas.dataset import DatasetCreate
+
+
+def _build_keypoint_yaml_section(
+    project_type_value,
+    project_class_keypoints_value
+) -> Tuple[str, List[Any]]:
+    project_type_str = str(project_type_value) if project_type_value is not None else 'detection'
+    project_class_keypoints_bool = bool(project_class_keypoints_value) and project_class_keypoints_value is not None
+    if project_type_str != "pose" or not project_class_keypoints_bool:
+        return "", []
+
+    total_keypoints = 0
+    all_keypoint_labels = []
+    project_class_keypoints_list = project_class_keypoints_value if isinstance(project_class_keypoints_value, list) else []
+    project_class_keypoints_safe = project_class_keypoints_list if project_class_keypoints_list is not None else []
+    if len(project_class_keypoints_safe) > 0:
+        first_class_kp = project_class_keypoints_safe[0]
+        keypoints_count_value = None
+
+        if hasattr(first_class_kp, 'keypoints_count'):
+            keypoints_count_value = getattr(first_class_kp, 'keypoints_count', None)
+
+        if keypoints_count_value is None and hasattr(first_class_kp, '__dict__'):
+            if hasattr(first_class_kp, 'keypoints_count'):
+                keypoints_count_value = first_class_kp.keypoints_count
+        elif hasattr(first_class_kp, '__getitem__'):
+            try:
+                keypoints_count_value = first_class_kp.get('keypoints_count')
+            except (AttributeError, TypeError):
+                pass
+
+        if keypoints_count_value is not None and isinstance(keypoints_count_value, int):
+            total_keypoints = keypoints_count_value
+        elif hasattr(first_class_kp, 'keypoints') and first_class_kp.keypoints:
+            keypoints_list = first_class_kp.keypoints if isinstance(first_class_kp.keypoints, list) else []
+            total_keypoints = len(keypoints_list)
+
+        if hasattr(first_class_kp, 'keypoints') and first_class_kp.keypoints:
+            keypoints_list = first_class_kp.keypoints if isinstance(first_class_kp.keypoints, list) else []
+            all_keypoint_labels = keypoints_list
+
+    yaml_section = f"""
+# 关键点配置
+kpt_shape: [{total_keypoints}, 3]  # [关键点数量, 每个关键点的维度(x,y,v)]
+flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
+    return yaml_section, all_keypoint_labels
+
 
 class AnnotationService:
     def __init__(self):
@@ -817,53 +864,12 @@ task: {yolo_task}
 nc: {len(project_classes_value)}
 names: {project_classes_value}"""
         
-        # 如果是姿态估计任务，添加关键点信息
-        project_type_str = str(project_type_value) if project_type_value is not None else 'detection'
-        project_class_keypoints_bool = bool(project_class_keypoints_value) and project_class_keypoints_value is not None
-        if project_type_str == "pose" and project_class_keypoints_bool:
-            # 计算关键点数量 - 使用用户输入的关键点数量（通常所有类别的关键点数量相同）
-            total_keypoints = 0
-            all_keypoint_labels = []
-            project_class_keypoints_list = project_class_keypoints_value if isinstance(project_class_keypoints_value, list) else []
-            project_class_keypoints_safe = project_class_keypoints_list if project_class_keypoints_list is not None else []
-            if len(project_class_keypoints_safe) > 0:
-                # 在姿态估计任务中，所有类别的关键点数量通常相同
-                # 我们获取第一个类别的关键点数量作为标准
-                first_class_kp = project_class_keypoints_safe[0]
-                # 直接使用用户输入的关键点数量
-                # 尝试从对象属性和字典键中获取关键点数量
-                keypoints_count_value = None
-                
-                # 首先尝试获取对象属性
-                if hasattr(first_class_kp, 'keypoints_count'):
-                    keypoints_count_value = getattr(first_class_kp, 'keypoints_count', None)
-                
-                # 如果对象属性不存在，尝试从字典中获取（对于序列化对象）
-                if keypoints_count_value is None and hasattr(first_class_kp, '__dict__'):
-                    if hasattr(first_class_kp, 'keypoints_count'):
-                        keypoints_count_value = first_class_kp.keypoints_count
-                elif hasattr(first_class_kp, '__getitem__'):
-                    try:
-                        keypoints_count_value = first_class_kp.get('keypoints_count')
-                    except (AttributeError, TypeError):
-                        pass
-                
-                if keypoints_count_value is not None and isinstance(keypoints_count_value, int):
-                    total_keypoints = keypoints_count_value  # 这是用户输入的关键点数量
-                elif hasattr(first_class_kp, 'keypoints') and first_class_kp.keypoints:
-                    keypoints_list = first_class_kp.keypoints if isinstance(first_class_kp.keypoints, list) else []
-                    total_keypoints = len(keypoints_list)  # 这是每个实例的关键点数量
-                # 获取关键点标签
-                if hasattr(first_class_kp, 'keypoints') and first_class_kp.keypoints:
-                    keypoints_list = first_class_kp.keypoints if isinstance(first_class_kp.keypoints, list) else []
-                    all_keypoint_labels = keypoints_list
-            yaml_content += f"""
-# 关键点配置
-kpt_shape: [{total_keypoints}, 3]  # [关键点数量, 每个关键点的维度(x,y,v)]
-flip_idx: []  # 镜像翻转时需要交换的关键点索引
-"""
-
-            # 添加关键点标签（如果有的话）
+        keypoint_yaml_section, all_keypoint_labels = _build_keypoint_yaml_section(
+            project_type_value,
+            project_class_keypoints_value
+        )
+        if keypoint_yaml_section:
+            yaml_content += keypoint_yaml_section + "\n"
             if all_keypoint_labels:
                 yaml_content += f"\nkeypoint_labels: {all_keypoint_labels}"
         
@@ -1254,52 +1260,12 @@ task: {project_type_value}
 nc: {len(project_classes_value)}
 names: {project_classes_value}"""
         
-        # 如果是姿态估计任务，添加关键点信息
-        project_type_str = str(project_type_value) if project_type_value is not None else 'detection'
-        project_class_keypoints_bool = bool(project_class_keypoints_value) and project_class_keypoints_value is not None
-        if project_type_str == "pose" and project_class_keypoints_bool:
-            # 计算关键点数量 - 使用用户输入的关键点数量（通常所有类别的关键点数量相同）
-            total_keypoints = 0
-            all_keypoint_labels = []
-            project_class_keypoints_list = project_class_keypoints_value if isinstance(project_class_keypoints_value, list) else []
-            project_class_keypoints_safe = project_class_keypoints_list if project_class_keypoints_list is not None else []
-            if len(project_class_keypoints_safe) > 0:
-                # 在姿态估计任务中，所有类别的关键点数量通常相同
-                # 我们获取第一个类别的关键点数量作为标准
-                first_class_kp = project_class_keypoints_safe[0]
-                # 直接使用用户输入的关键点数量
-                # 尝试从对象属性和字典键中获取关键点数量
-                keypoints_count_value = None
-                
-                # 首先尝试获取对象属性
-                if hasattr(first_class_kp, 'keypoints_count'):
-                    keypoints_count_value = getattr(first_class_kp, 'keypoints_count', None)
-                
-                # 如果对象属性不存在，尝试从字典中获取（对于序列化对象）
-                if keypoints_count_value is None and hasattr(first_class_kp, '__dict__'):
-                    if hasattr(first_class_kp, 'keypoints_count'):
-                        keypoints_count_value = first_class_kp.keypoints_count
-                elif hasattr(first_class_kp, '__getitem__'):
-                    try:
-                        keypoints_count_value = first_class_kp.get('keypoints_count')
-                    except (AttributeError, TypeError):
-                        pass
-                
-                if keypoints_count_value is not None and isinstance(keypoints_count_value, int):
-                    total_keypoints = keypoints_count_value  # 这是用户输入的关键点数量
-                elif hasattr(first_class_kp, 'keypoints') and first_class_kp.keypoints:
-                    keypoints_list = first_class_kp.keypoints if isinstance(first_class_kp.keypoints, list) else []
-                    total_keypoints = len(keypoints_list)  # 这是每个实例的关键点数量
-                # 获取关键点标签
-                if hasattr(first_class_kp, 'keypoints') and first_class_kp.keypoints:
-                    keypoints_list = first_class_kp.keypoints if isinstance(first_class_kp.keypoints, list) else []
-                    all_keypoint_labels = keypoints_list
-            yaml_content += f"""
-# 关键点配置
-kpt_shape: [{total_keypoints}, 3]  # [关键点数量, 每个关键点的维度(x,y,v)]
-flip_idx: []  # 镜像翻转时需要交换的关键点索引"""
-
-            # 添加关键点标签（如果有的话）
+        keypoint_yaml_section, all_keypoint_labels = _build_keypoint_yaml_section(
+            project_type_value,
+            project_class_keypoints_value
+        )
+        if keypoint_yaml_section:
+            yaml_content += keypoint_yaml_section
             if all_keypoint_labels:
                 yaml_content += f"\nkeypoint_labels: {all_keypoint_labels}"
         
