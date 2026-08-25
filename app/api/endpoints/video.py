@@ -14,6 +14,7 @@ from app.db.session import get_db
 from app.core.config import settings
 from app.services.opencv_service import opencv_service
 from app.utils.file_utils import save_upload_file_temp, get_temp_file_path
+from app.utils.path_safety import UnsafePathError, resolve_within, safe_filename
 
 router = APIRouter()
 
@@ -249,7 +250,10 @@ async def delete_extracted_frames(extraction_id: str):
 @router.get("/frames/{extraction_id}/{filename}")
 async def get_frame(extraction_id: str, filename: str, width: Optional[int] = None, height: Optional[int] = None):
     """获取提取的帧"""
-    file_path = FRAMES_DIR / extraction_id / filename
+    try:
+        file_path = resolve_within(FRAMES_DIR, safe_filename(extraction_id), safe_filename(filename))
+    except UnsafePathError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="帧不存在")

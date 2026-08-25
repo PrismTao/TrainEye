@@ -1,6 +1,9 @@
+import getpass
+import logging
+import os
+
 import psycopg2
 from passlib.context import CryptContext
-import logging
 
 # 配置日志
 logging.basicConfig(level=logging.INFO)
@@ -20,14 +23,13 @@ def get_password_hash(password: str) -> str:
 def update_admin_password_directly(new_password: str):
     """直接连接数据库修改管理员密码"""
     try:
-        # 数据库连接参数
-        # 从app/core/config.py中获取的实际配置
+        # 数据库连接参数，从环境变量读取（参考 .env.example）
         db_params = {
-            'dbname': 'yolov8_platform',  # 从config.py中看到的数据库名
-            'user': 'postgres',     # 从config.py中看到的用户名
-            'password': 'postgres', # 从config.py中看到的密码
-            'host': 'localhost',    # 从config.py中看到的主机
-            'port': '5432'          # PostgreSQL默认端口
+            'dbname': os.environ.get('POSTGRES_DB', 'yolov8_platform'),
+            'user': os.environ.get('POSTGRES_USER', 'postgres'),
+            'password': os.environ.get('POSTGRES_PASSWORD', ''),
+            'host': os.environ.get('POSTGRES_SERVER', 'localhost'),
+            'port': os.environ.get('POSTGRES_PORT', '5432'),
         }
         
         # 连接到数据库
@@ -64,10 +66,11 @@ def update_admin_password_directly(new_password: str):
             conn.close()
 
 if __name__ == "__main__":
-    # 设置新密码
-    new_password = "bjt@2014-2024"
+    new_password = os.environ.get("NEW_ADMIN_PASSWORD") or getpass.getpass("请输入新的管理员密码: ")
+    if not new_password:
+        raise SystemExit("未提供新密码（设置 NEW_ADMIN_PASSWORD 环境变量或交互输入）")
     success = update_admin_password_directly(new_password)
     if success:
-        print(f"管理员密码已成功修改为：{new_password}")
+        print("管理员密码已成功修改")
     else:
         print("修改管理员密码失败，请查看日志获取详细信息")

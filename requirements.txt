@@ -16,10 +16,10 @@ torchaudio>=2.6.0
 ultralytics>=8.3.237
 numpy>=1.26.4   #仅有1.26.0以上支持python3.12
 opencv-python>=4.8.0
-PyYAML>=5.3.1
+PyYAML>=6.0.1
 tqdm>=4.41.0
 matplotlib>=3.7.0
-pillow>=10.0.0
+pillow>=10.3.0
 psutil>=5.9.0
 nvidia-ml-py>=13.580.82 #pynvml即将弃用，更新
 tensorboard>=2.20.0 #仅有2.16.0以上支持python3.12
@@ -37,7 +37,7 @@ nvitop>=1.0.0
 # API and Web Framework
 fastapi>=0.118.2
 uvicorn>=0.33.0
-python-multipart>=0.0.5
+python-multipart>=0.0.18
 
 # Database
 sqlalchemy>=2.0.0
@@ -69,4 +69,4 @@ thop>=0.1.1
 
 # Authentication
 passlib[bcrypt]>=1.7.4
-python-jose[cryptography]>=3.3.0
+python-jose[cryptography]>=3.4.0

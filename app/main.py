@@ -141,7 +141,7 @@ async def startup_event():
 # Set up CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # 在生产环境中应该限制为特定域名
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -161,7 +161,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     logger.error(f"Validation error: {exc}")
     return JSONResponse(
         status_code=422,
-        content={"detail": str(exc)},
+        content={"detail": str(exc) if settings.DEBUG else "Invalid request"},
     )
 
 @app.exception_handler(Exception)
@@ -169,18 +169,16 @@ async def general_exception_handler(request: Request, exc: Exception):
     logger.error(f"Unhandled exception: {exc}", exc_info=True)
     logger.error(f"Request path: {request.url.path}")
     logger.error(f"Request method: {request.method}")
-    logger.error(f"Request headers: {request.headers}")
 
-    # 返回更详细的错误信息（仅在开发环境中）
-    return JSONResponse(
-        status_code=500,
-        content={
-            "detail": "Internal server error",
+    # 详细错误信息仅在DEBUG模式下返回，避免泄露内部实现细节
+    content = {"detail": "Internal server error"}
+    if settings.DEBUG:
+        content.update({
             "error": str(exc),
             "path": request.url.path,
-            "method": request.method
-        },
-    )
+            "method": request.method,
+        })
+    return JSONResponse(status_code=500, content=content)
 
 # 应用关闭事件
 @app.on_event("shutdown")

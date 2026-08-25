@@ -14,6 +14,7 @@ from app.db.session import get_db
 from app.core.config import settings
 from app.services.opencv_service import opencv_service
 from app.utils.file_utils import save_upload_file_temp, get_temp_file_path
+from app.utils.path_safety import UnsafePathError, resolve_within, safe_filename
 
 router = APIRouter()
 
@@ -154,7 +155,10 @@ async def batch_process_images(
 @router.get("/processed/{batch_id}/{filename}")
 async def get_processed_image(batch_id: str, filename: str):
     """获取处理后的图像"""
-    file_path = PROCESSED_DIR / f"batch_{batch_id}" / filename
+    try:
+        file_path = resolve_within(PROCESSED_DIR, f"batch_{safe_filename(batch_id)}", safe_filename(filename))
+    except UnsafePathError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="图像不存在")

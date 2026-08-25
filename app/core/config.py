@@ -11,6 +11,27 @@ class Settings(BaseSettings):
     DEBUG: bool = False  # 全局DEBUG模式开关
     SECRET_KEY: str = ""  # JWT签名密钥，必须从.env配置
 
+    # CORS：逗号分隔的来源列表，默认仅允许本机访问
+    BACKEND_CORS_ORIGINS: str = "http://localhost:9000,http://127.0.0.1:9000"
+
+    # 允许被浏览/下载的额外数据目录（逗号分隔的绝对路径）
+    EXTERNAL_DATA_ROOTS: str = ""
+
+    @property
+    def cors_origins(self) -> List[str]:
+        return [item.strip() for item in self.BACKEND_CORS_ORIGINS.split(",") if item.strip()]
+
+    @property
+    def data_roots(self) -> List[Path]:
+        """允许通过 API 读取/浏览的目录白名单"""
+        roots = [self.STATIC_DIR]
+        roots.extend(
+            Path(item.strip()).resolve()
+            for item in self.EXTERNAL_DATA_ROOTS.split(",")
+            if item.strip()
+        )
+        return roots
+
     # Database
     POSTGRES_SERVER: str = "localhost"
     POSTGRES_USER: str = "postgres"
