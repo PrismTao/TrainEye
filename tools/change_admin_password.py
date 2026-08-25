@@ -1,8 +1,11 @@
+import getpass
+import logging
+import os
+
 from sqlalchemy.orm import Session
 from app.db.session import SessionLocal
 from app.crud.user import get_user_by_username, update_user
 from app.schemas.user import UserUpdate
-import logging
 
 # 配置日志
 logging.basicConfig(level=logging.INFO)
@@ -32,10 +35,11 @@ def change_admin_password(new_password: str):
         db.close()
 
 if __name__ == "__main__":
-    # 设置新密码
-    new_password = "bjt@2014-2024"
+    new_password = os.environ.get("NEW_ADMIN_PASSWORD") or getpass.getpass("请输入新的管理员密码: ")
+    if not new_password:
+        raise SystemExit("未提供新密码（设置 NEW_ADMIN_PASSWORD 环境变量或交互输入）")
     success = change_admin_password(new_password)
     if success:
-        print("管理员密码已成功修改为：", new_password)
+        print("管理员密码已成功修改")
     else:
         print("修改管理员密码失败")

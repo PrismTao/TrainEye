@@ -1,4 +1,6 @@
 import logging
+import os
+import secrets
 from sqlalchemy.orm import Session
 from sqlalchemy import text, inspect
 
@@ -22,7 +24,10 @@ def create_initial_admin():
         if not admin_user:
             # 创建初始管理员用户
             # 确保密码不超过72字节（bcrypt限制）
-            admin_password = "admin@123"  # 默认密码，用户应首次登录后修改
+            # 初始密码可通过 INITIAL_ADMIN_PASSWORD 配置，首次登录后必须修改
+            admin_password = os.environ.get("INITIAL_ADMIN_PASSWORD") or secrets.token_urlsafe(16)
+            if not os.environ.get("INITIAL_ADMIN_PASSWORD"):
+                logger.warning("Generated initial admin password (change it immediately): %s", admin_password)
             if len(admin_password.encode('utf-8')) > 72:
                 admin_password = admin_password.encode('utf-8')[:72].decode('utf-8', 'ignore')
             user_in = UserCreate(

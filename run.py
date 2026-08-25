@@ -9,6 +9,7 @@ if _venv_bin not in os.environ.get('PATH', '').split(os.pathsep):
 
 import logging
 import uvicorn
+from app.core.config import settings
 from app.db.init_db import init_db
 # from app.services.tensorboard_service import tensorboard_manager
 
@@ -35,6 +36,7 @@ if __name__ == "__main__":
 
         # Start server
         logger.info("Starting server...")
-        uvicorn.run("app.main:app", host="0.0.0.0", port=9000, reload=True)
+        # reload 仅用于开发，生产环境请保持 DEBUG=false
+        uvicorn.run("app.main:app", host="0.0.0.0", port=9000, reload=settings.DEBUG)
     except Exception as e:
         logger.error(f"Error during startup: {e}", exc_info=True)

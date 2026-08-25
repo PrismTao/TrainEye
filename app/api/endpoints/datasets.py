@@ -19,6 +19,9 @@ from app.services import dataset_service
 from app.services.upload_service import upload_manager
 from app.crud import dataset
 from app.core.config import settings
+from app.api.deps import get_current_admin_user
+from app.models.user import User
+from app.utils.path_safety import UnsafePathError, resolve_allowed_path
 
 router = APIRouter()
 
@@ -457,17 +460,29 @@ async def convert_coco_json(
         )
 
 @router.post("/open-folder", response_model=Dict[str, Any])
-async def open_folder(data: Dict[str, str]):
+async def open_folder(
+    data: Dict[str, str],
+    current_user: User = Depends(get_current_admin_user)
+):
     """
-    打开本地文件夹
+    打开本地文件夹（仅限白名单内的目录）
     """
-    path = data.get("path")
-    if not path or not os.path.exists(path):
+    raw_path = data.get("path")
+    if not raw_path:
+        raise HTTPException(status_code=400, detail="缺少路径参数")
+
+    try:
+        safe_path = resolve_allowed_path(raw_path)
+    except UnsafePathError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+
+    if not safe_path.is_dir():
         raise HTTPException(
             status_code=404,
             detail="指定的路径不存在"
         )
 
+    path = str(safe_path)
     try:
         # 根据操作系统打开文件夹
         system = platform.system()
@@ -488,9 +503,17 @@ async def open_folder(data: Dict[str, str]):
 @router.get("/download-labels-zip")
 async def download_labels_zip(path: str):
     """
-    将标签文件打包成ZIP文件并提供下载
+    将标签文件打包成ZIP文件并提供下载（仅限白名单内的目录）
     """
-    if not path or not os.path.exists(path):
+    if not path:
+        raise HTTPException(status_code=400, detail="缺少路径参数")
+
+    try:
+        path = str(resolve_allowed_path(path))
+    except UnsafePathError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+
+    if not os.path.exists(path):
         raise HTTPException(
             status_code=404,
             detail="指定的路径不存在"
