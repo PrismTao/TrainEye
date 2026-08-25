@@ -14,6 +14,20 @@ class SegmentationTool {
         this.segmentDragStartY = 0;
     }
 
+    // points 形状归一化：扁平 `[x1,y1,...]` / 嵌套 `[[x,y],...]` 统一成嵌套副本。
+    // 逻辑本体只在 annotation.js 里定义一份（见那里的 POLYGON FORMAT DECISION 注释），
+    // 本文件通过全局命名空间复用，刻意不复制粘贴一份实现。
+    // annotation.html 的 <script> 顺序是 segmentation-tool.js 先于 annotation.js，
+    // 所以这里必须**在调用时**取全局（而不是构造时缓存），否则拿到的还是 undefined。
+    normalizePoints(points) {
+        const ns = (typeof window !== 'undefined' ? window : globalThis).AnnotationPolygon;
+        if (ns && typeof ns.normalizePolygonPoints === 'function') {
+            return ns.normalizePolygonPoints(points);
+        }
+        // annotation.js 未加载（理论上不会发生）时退化为「什么都不命中」，而不是崩溃。
+        return [];
+    }
+
     // 开始绘制分割区域
     startDrawing(e) {
         // 使用通用坐标转换方法
@@ -48,14 +62,21 @@ class SegmentationTool {
             // 更新被拖拽点的位置
             const selectedAnn = this.annotationTool.selectedAnnotation;
             if (selectedAnn && selectedAnn.points) {
-                selectedAnn.points[this.draggedPointIndex][0] = canvasX;
-                selectedAnn.points[this.draggedPointIndex][1] = canvasY;
-                
-                // 重新计算边界框
-                this.updateBoundingBox(selectedAnn);
-                
-                // 重新绘制
-                this.annotationTool.redraw();
+                // 归一化后回写整份 points：扁平数据上 `points[i][0] = x` 是往 Number
+                // 写属性，静默无效；而 helper 返回的是副本，改副本同样丢结果。
+                // 因此必须整体回写（见 annotation.js 的 POLYGON FORMAT DECISION）。
+                const points = this.normalizePoints(selectedAnn.points);
+                if (this.draggedPointIndex < points.length) {
+                    points[this.draggedPointIndex][0] = canvasX;
+                    points[this.draggedPointIndex][1] = canvasY;
+                    selectedAnn.points = points;
+                    
+                    // 重新计算边界框
+                    this.updateBoundingBox(selectedAnn);
+                    
+                    // 重新绘制
+                    this.annotationTool.redraw();
+                }
             }
         }
         // 如果正在整体拖动分割区域，则更新所有点的位置
@@ -65,15 +86,19 @@ class SegmentationTool {
                 const deltaX = canvasX - this.segmentDragStartX;
                 const deltaY = canvasY - this.segmentDragStartY;
                 
-                // 更新所有点的位置
-                selectedAnn.points.forEach(point => {
-                    point[0] += deltaX;
-                    point[1] += deltaY;
-                });
-                
-                // 更新边界框
-                selectedAnn.x += deltaX;
-                selectedAnn.y += deltaY;
+                // 更新所有点的位置（同上：归一化 → 位移 → 整体回写，扁平/嵌套都真正落到存储）
+                const points = this.normalizePoints(selectedAnn.points);
+                if (points.length > 0) {
+                    points.forEach(point => {
+                        point[0] += deltaX;
+                        point[1] += deltaY;
+                    });
+                    selectedAnn.points = points;
+                    
+                    // 更新边界框
+                    selectedAnn.x += deltaX;
+                    selectedAnn.y += deltaY;
+                }
                 
                 // 更新拖动起始位置
                 this.segmentDragStartX = canvasX;
@@ -99,13 +124,16 @@ class SegmentationTool {
     }
 
     // 更新边界框
+    // points 可能是扁平也可能是嵌套（见 annotation.js 的 POLYGON FORMAT DECISION）
     updateBoundingBox(annotation) {
-        if (!annotation.points || annotation.points.length < 3) return;
+        if (!annotation) return;
+        const points = this.normalizePoints(annotation.points);
+        if (points.length < 3) return;
         
-        let minX = annotation.points[0][0], maxX = annotation.points[0][0];
-        let minY = annotation.points[0][1], maxY = annotation.points[0][1];
+        let minX = points[0][0], maxX = points[0][0];
+        let minY = points[0][1], maxY = points[0][1];
         
-        annotation.points.forEach(point => {
+        points.forEach(point => {
             minX = Math.min(minX, point[0]);
             maxX = Math.max(maxX, point[0]);
             minY = Math.min(minY, point[1]);
@@ -373,23 +401,20 @@ class SegmentationTool {
     }
     
     // 新增：检查是否点击了标注点
+    // points 可能是扁平也可能是嵌套（见 annotation.js 的 POLYGON FORMAT DECISION）
     isPointClicked(segment, canvasX, canvasY) {
         const handleSize = 8;
         
-        // 检查segment对象是否存在以及points数组是否存在
-        if (!segment || !segment.points || !Array.isArray(segment.points)) {
+        if (!segment) {
             return -1; // 没有点击任何点
         }
+        const points = this.normalizePoints(segment.points);
         
-        for (let i = 0; i < segment.points.length; i++) {
-            const point = segment.points[i];
-            // 检查point是否有效
-            if (!point || point.length < 2) {
-                continue; // 跳过无效的点
-            }
+        for (let i = 0; i < points.length; i++) {
+            const point = points[i];
             if (canvasX >= point[0] - handleSize && canvasX <= point[0] + handleSize &&
                 canvasY >= point[1] - handleSize && canvasY <= point[1] + handleSize) {
-                return i; // 返回被点击的点索引
+                return i; // 返回被点击的点索引（索引对应归一化后的顶点序号）
             }
         }
         return -1; // 没有点击任何点
@@ -435,8 +460,8 @@ class SegmentationTool {
         for (let i = this.annotationTool.annotations.length - 1; i >= 0; i--) {
             const ann = this.annotationTool.annotations[i];
             
-            // 检查是否为分割标注，以及points是否有效
-            if (ann.points && Array.isArray(ann.points) && ann.points.length >= 3) {
+            // 检查是否为分割标注（扁平/嵌套两种形状都要能命中，见 POLYGON FORMAT DECISION）
+            if (ann.points && Array.isArray(ann.points)) {
                 if (this.isPointInPolygon(ann.points, x, y)) {
                     return ann;
                 }
@@ -446,20 +471,16 @@ class SegmentationTool {
     }
     
     // 检查点是否在多边形内（使用射线法）
-    isPointInPolygon(points, x, y) {
-        // 检查points是否有效
-        if (!points || !Array.isArray(points) || points.length < 3) {
+    // points 可能是扁平也可能是嵌套（见 annotation.js 的 POLYGON FORMAT DECISION）
+    isPointInPolygon(rawPoints, x, y) {
+        const points = this.normalizePoints(rawPoints);
+        if (points.length < 3) {
             return false;
         }
         
         let inside = false;
         
         for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-            // 检查当前点和前一个点是否有效
-            if (!points[i] || points[i].length < 2 || !points[j] || points[j].length < 2) {
-                continue; // 跳过无效的点
-            }
-            
             const xi = points[i][0], yi = points[i][1];
             const xj = points[j][0], yj = points[j][1];
             

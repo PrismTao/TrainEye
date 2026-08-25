@@ -1,3 +1,97 @@
+/*
+ * ============================================================================
+ * POLYGON FORMAT DECISION —— 分割 polygon 的两种存储形状统一在「读取时归一化」
+ * ============================================================================
+ * 现状：`annotations` JSON 列里同时存在两种 points 形状，而且两种都是合法历史数据：
+ *   - 扁平（FLAT）  `[x1,y1,x2,y2,...]`     —— 批量预标注路径写入
+ *                    (app/services/annotation_service.py 的 `"points": poly`)
+ *   - 嵌套（NESTED）`[[x,y],[x,y],...]`     —— 交互式 SAM3 工具写入
+ *                    (app/static/js/sam3-tool.js 在保存前把扁平转成嵌套)
+ *
+ * 症状：渲染路径对两种都做了兼容（loadAnnotations / performSave 各有 flat/nested 分支），
+ * 但**命中测试与拖动**历史上只按嵌套索引（`points[i][0]`）。于是扁平数据
+ * 「看得见、点不中、拖不动」：`points[i]` 是数字，`points[i][0]` 是 undefined，
+ * 射线法全程拿 NaN 比较，永远返回 false —— 而且**不抛异常**，纯静默失效。
+ *
+ * 方案选择：采用 **Option A —— 在标注器读取时归一化**，让命中测试/拖动同时接受两种形状。
+ * 为什么不选 Option B（改批量路径改成写嵌套）：
+ *   Option A 能顺带修复**数据库里已经存在的全部历史扁平记录**；
+ *   Option B 只对「今后新建」的记录生效，老数据仍然点不中拖不动。
+ * 因此这里刻意不改动落库/传输格式（后端 `_polygon_to_pixels`、
+ * `_format_annotation_labels` 两种形状都吃，必须保持可用），只在前端读取侧统一形状。
+ *
+ * 边界约定（很重要，别踩）：
+ *   - 本 helper **只重塑形状，绝不改变数值量级**。本代码库里归一化坐标(0~1)与
+ *     画布绝对像素坐标两种量级都真实存在，靠 `值 > 1` 的启发式区分（见 loadAnnotations）。
+ *     helper 一旦顺手做缩放，就会把那个启发式彻底破坏。
+ *   - 返回值是**新数组 + 新的 [x,y] 子数组（副本）**，绝不是原数组的别名。
+ *     因此任何「原地位移」写法（`p[0] += dx`）都必须改成整体回写，否则改在副本上、静默丢失。
+ *   - 不可用输入统一返回 `[]`：null/undefined、奇数长度的扁平数组、非数字项、
+ *     缺 y 的嵌套项。绝不抛异常，绝不产出 NaN 坐标。
+ * ============================================================================
+ */
+/* @polygon-format:helper:start */
+(function (globalScope) {
+    'use strict';
+
+    // 严格数字判定：刻意不接受 '0.1' 这类数字字符串 —— 字符串混进坐标运算会得到
+    // 隐式转换的意外结果，宁可当成脏数据跳过。
+    function isUsableCoord(value) {
+        return typeof value === 'number' && isFinite(value);
+    }
+
+    /**
+     * 把任意一种 points 形状归一化成 `[[x,y],[x,y],...]`。
+     * 只重塑形状，不做任何缩放/取整/量级变换。
+     *
+     * @param {Array|null|undefined} points 扁平 `[x1,y1,...]` 或嵌套 `[[x,y],...]`
+     * @returns {Array<Array<number>>} 新建的嵌套坐标数组（副本）；不可用输入返回 `[]`
+     */
+    function normalizePolygonPoints(points) {
+        if (!points || !Array.isArray(points) || points.length === 0) {
+            return [];
+        }
+
+        const normalized = [];
+
+        if (Array.isArray(points[0])) {
+            // 嵌套形状：逐项校验，缺 y / 非数字的点直接跳过（不连带否决整个多边形）
+            for (let i = 0; i < points.length; i++) {
+                const point = points[i];
+                if (!point || !Array.isArray(point) || point.length < 2) {
+                    continue;
+                }
+                if (!isUsableCoord(point[0]) || !isUsableCoord(point[1])) {
+                    continue;
+                }
+                normalized.push([point[0], point[1]]);
+            }
+            return normalized;
+        }
+
+        // 扁平形状：奇数长度说明最后一个 x 没有配对的 y，整体判为不可用。
+        // 刻意不「截掉最后一个数凑合用」—— 那样会静默产出一个和原意不同的多边形。
+        if (points.length % 2 !== 0) {
+            return [];
+        }
+        for (let i = 0; i < points.length; i += 2) {
+            const x = points[i];
+            const y = points[i + 1];
+            if (!isUsableCoord(x) || !isUsableCoord(y)) {
+                continue;
+            }
+            normalized.push([x, y]);
+        }
+        return normalized;
+    }
+
+    // 本代码库没有模块系统（annotation.html 里是纯 <script> 顺序加载，无打包器），
+    // 因此挂到全局命名空间供 segmentation-tool.js 等同页脚本复用 —— 逻辑只允许存在这一份。
+    globalScope.AnnotationPolygon = globalScope.AnnotationPolygon || {};
+    globalScope.AnnotationPolygon.normalizePolygonPoints = normalizePolygonPoints;
+})(typeof window !== 'undefined' ? window : globalThis);
+/* @polygon-format:helper:end */
+
 class AnnotationTool {
     constructor() {
         this.canvas = document.getElementById('annotation-canvas');
@@ -1251,9 +1345,27 @@ class AnnotationTool {
         
         if (ann.points && Array.isArray(ann.points)) {
             // 分割标注：平移所有点 + 边界框
-            ann.points.forEach(p => { p[0] += deltaX; p[1] += deltaY; });
-            ann.x += deltaX;
-            ann.y += deltaY;
+            // 见文件头 POLYGON FORMAT DECISION。这里**刻意不再用原地位移**
+            // （旧写法 `ann.points.forEach(p => { p[0] += deltaX; })`）：
+            //   1) 扁平数据上 `p` 是数字，`p[0] += dx` 是往 Number 上写属性，静默无效；
+            //   2) 归一化 helper 返回的是副本，原地改副本同样会静默丢弃拖动结果。
+            // 因此统一为「归一化 → 位移 → 整体回写 ann.points」，两种形状都真正落到存储上。
+            // 回写后形状固定为嵌套，与交互式 SAM3 工具产出的形状一致；落库格式不受影响
+            // （performSave 的 flat/nested 双分支、后端 _polygon_to_pixels 都照旧可用）。
+            const moved = window.AnnotationPolygon.normalizePolygonPoints(ann.points);
+            // 防御：只有在没有丢点时才回写，避免脏数据被这一次拖动顺手截断。
+            const expectedCount = Array.isArray(ann.points[0])
+                ? ann.points.length
+                : Math.floor(ann.points.length / 2);
+            if (moved.length > 0 && moved.length === expectedCount) {
+                for (let i = 0; i < moved.length; i++) {
+                    moved[i][0] += deltaX;
+                    moved[i][1] += deltaY;
+                }
+                ann.points = moved;
+                ann.x += deltaX;
+                ann.y += deltaY;
+            }
         } else if (ann.keypoints) {
             // 关键点标注：平移框 + 所有关键点
             ann.x += deltaX;
@@ -1284,13 +1396,18 @@ class AnnotationTool {
     }
     
     // 检测点是否在多边形内（射线投射算法）
+    // 见文件头 POLYGON FORMAT DECISION：points 可能是扁平也可能是嵌套，先统一形状再算。
     isPointInPolygon(x, y, points) {
-        if (!points || points.length < 3) return false;
+        const poly = window.AnnotationPolygon.normalizePolygonPoints(points);
+        if (poly.length < 3) return false;
         
         let inside = false;
-        for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-            const xi = points[i][0], yi = points[i][1];
-            const xj = points[j][0], yj = points[j][1];
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const xi = poly[i][0], yi = poly[i][1];
+            const xj = poly[j][0], yj = poly[j][1];
+            
+            // 水平边：分母为 0 会得到 ±Infinity/NaN，跳过（射线法对水平边本就无交点贡献）
+            if (yj === yi) continue;
             
             const intersect = ((yi > y) !== (yj > y)) &&
                 (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
